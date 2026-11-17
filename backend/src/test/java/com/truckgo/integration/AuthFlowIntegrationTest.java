@@ -1,6 +1,7 @@
 package com.truckgo.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.truckgo.auth.AuthSessionCleaner;
 import com.truckgo.auth.AuthSessionRepository;
 import com.truckgo.auth.RefreshTokenService;
 import com.truckgo.auth.SessionRevokeReason;
@@ -51,6 +52,7 @@ class AuthFlowIntegrationTest extends IntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthSessionRepository sessions;
     @Autowired RefreshTokenService refreshTokens;
+    @Autowired AuthSessionCleaner sessionCleaner;
 
     @AfterEach void dropFaultTrigger() {
         jdbc.execute("DROP TRIGGER IF EXISTS fail_profile_insert ON driver_profiles");
@@ -301,5 +303,24 @@ class AuthFlowIntegrationTest extends IntegrationTestSupport {
 
     private static String sha256(String raw) throws Exception {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    @Test void cleanupDeletesOnlyLongExpiredSessionsIncludingRotationChains() throws Exception {
+        String email = uniqueEmail();
+        registerCustomer(email, null);
+        Session first = login(email, PASSWORD);
+        Session second = session(refresh(first.refreshToken()).andExpect(status().isOk()).andReturn());
+        Session live = login(email, PASSWORD);
+        String userId = second.user().get("id").asText();
+        // The rotated session points at its successor; both expired long ago. The third login is still valid.
+        jdbc.update("update auth_sessions set expires_at = now() - interval '40 days' where user_id = ?::uuid and token_hash <> ?", userId,
+                sha256(live.refreshToken()));
+        assertThat(jdbc.queryForObject("select count(*) from auth_sessions where user_id = ?::uuid", Long.class, userId)).isEqualTo(3);
+
+        int deleted = sessionCleaner.deleteBatch(Instant.now().minus(java.time.Duration.ofDays(30)), 100);
+
+        assertThat(deleted).isGreaterThanOrEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from auth_sessions where user_id = ?::uuid", Long.class, userId)).isEqualTo(1);
+        refresh(live.refreshToken()).andExpect(status().isOk());
     }
 }

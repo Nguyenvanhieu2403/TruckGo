@@ -1,6 +1,7 @@
 package com.truckgo.auth;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -33,4 +34,17 @@ public interface AuthSessionRepository extends JpaRepository<AuthSession, UUID> 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update AuthSession s set s.revokedAt = :now, s.revokeReason = :reason where s.userId = :userId and s.familyId <> :keepFamilyId and s.revokedAt is null")
     int revokeAllForUserExceptFamily(@Param("userId") UUID userId, @Param("keepFamilyId") UUID keepFamilyId, @Param("reason") SessionRevokeReason reason, @Param("now") Instant now);
+
+    /** Sessions that expired before {@code cutoff}, oldest first, so a rotated session goes before its successor. */
+    @Query("select s.id from AuthSession s where s.expiresAt < :cutoff order by s.expiresAt")
+    List<UUID> findExpiredBefore(@Param("cutoff") Instant cutoff, Pageable pageable);
+
+    /** Detaches rows that point at sessions about to be deleted (self-referencing replaced_by_session_id). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AuthSession s set s.replacedBySessionId = null where s.replacedBySessionId in :ids")
+    int detachReplacedBy(@Param("ids") List<UUID> ids);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from AuthSession s where s.id in :ids")
+    int deleteByIds(@Param("ids") List<UUID> ids);
 }
