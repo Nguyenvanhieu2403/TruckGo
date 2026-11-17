@@ -10,8 +10,9 @@ Nền tảng kết nối khách hàng thuê xe tải với tài xế.
 - Sprint 5: **Marketplace tài xế** — tìm/nhận đơn, đơn nhiều xe, chống trùng lịch, gỡ/thay tài xế, thông báo realtime.
 - Sprint 6: **thực hiện chuyến và GPS** — vòng đời chuyến, theo dõi vị trí, ảnh mốc, OTP nhận hàng, sự cố.
 - Hoàn thiện (nhánh `main`): **đánh giá tài xế**, job dọn phiên đăng nhập hết hạn, giao diện admin đổi trạng thái người dùng.
+- Sprint 7: **thanh toán, hoa hồng, ví tài xế, rút tiền, đối soát** và **chat theo đơn**.
 
-Chưa có: thanh toán, ví, đối soát, hoa hồng, chat.
+Chưa có: cổng thanh toán online (VNPay/MoMo…), hóa đơn điện tử, ứng dụng di động native.
 
 ## Kiến trúc
 
@@ -453,6 +454,66 @@ Job `AuthSessionCleanupJob` (mỗi `SESSION_CLEANUP_INTERVAL`, mặc định 6h)
 
 Trang **Quản trị → Người dùng** có nút *Tạm ngưng / Khóa / Mở khóa* cho khách hàng và tài xế (không áp dụng cho tài khoản quản trị hay chính mình), bắt buộc lý do 5–500 ký tự và xác nhận; khóa/tạm ngưng đăng xuất người dùng khỏi mọi thiết bị (API `POST /admin/users/{id}/status` có sẵn từ Sprint 2).
 
+## Thanh toán, ví và đối soát (Sprint 7)
+
+### Luồng tiền
+
+1. Khách xác nhận nhận hàng (OTP) → đơn `COMPLETED`, `final_price` = giá đã xác nhận, hệ thống mở **một khoản thanh toán** (`shipment_payments`, trạng thái `PENDING`) với số tiền làm tròn đồng và **chụp lại tỉ lệ hoa hồng** hiện hành (`COMMISSION_RATE`, mặc định 10%). Khách nhận thông báo `PAYMENT_DUE`.
+2. Khách trả bằng một trong hai cách:
+   - **Tiền mặt cho tài xế** — tài xế chính bấm *Đã thu tiền mặt* (hoặc ADMIN ghi nhận thay) → `PAID`/`CASH`.
+   - **Chuyển khoản** vào tài khoản TruckGo (`PLATFORM_BANK_*`, nội dung `TRUCKGO <mã đơn>`) rồi nhập mã giao dịch → `AWAITING_CONFIRMATION`; ADMIN đối chiếu sao kê và *Xác nhận* → `PAID`/`BANK_TRANSFER`, hoặc *Chưa nhận được* (bắt buộc lý do) → về `PENDING`, khách được báo để kiểm tra/báo lại.
+3. Khi `PAID`, đơn được **quyết toán vào sổ cái** (`wallet_entries`, chỉ ghi thêm):
+   - Mỗi tài xế đã chở đơn (phân công `FINISHED`; tài xế chính trước) nhận `EARNING` = phần chia − hoa hồng. Đơn nhiều xe chia đều theo đồng, phần dư cho tài xế chính; hoa hồng chia cùng cách nên tổng luôn khớp đúng khoản thanh toán.
+   - Thu tiền mặt: tài xế thu ghi thêm `CASH_COLLECTED` = −toàn bộ số tiền. Kết quả: tài xế **nợ TruckGo phần hoa hồng** (số dư âm). Chuyển khoản: số dư dương = TruckGo nợ tài xế.
+4. Số dư = tổng sổ cái. **Dương** → tài xế *yêu cầu rút tiền* (tối thiểu `PAYOUT_MINIMUM`, một yêu cầu chờ mỗi lúc, nhập ngân hàng/số tài khoản), ADMIN chuyển khoản rồi bấm *Đã chuyển tiền* kèm mã giao dịch → ghi `PAYOUT` âm; hoặc từ chối có lý do. **Âm** → tài xế nộp tiền cho TruckGo, ADMIN *Ghi nhận nộp tiền* (`DEPOSIT`). ADMIN có thể *Điều chỉnh* (±, bắt buộc ghi chú).
+
+Không có tiền thật nào đi qua hệ thống: TruckGo chỉ **ghi nhận** các giao dịch ngân hàng/tiền mặt diễn ra bên ngoài. Cổng thanh toán online cần hợp đồng merchant nên chưa tích hợp.
+
+### Toàn vẹn dữ liệu
+
+- Dòng thanh toán bị khóa (`SELECT … FOR UPDATE`) và chỉ `PENDING`/`AWAITING_CONFIRMATION` mới sang `PAID` → mỗi đơn quyết toán **đúng một lần**; thêm unique index `(driver_id, shipment_id, entry_type)` trên sổ cái.
+- Mọi biến động tiền của một tài xế (rút, nộp, điều chỉnh) khóa dòng `driver_profiles` trước, kiểm tra lại số dư rồi mới ghi; unique index một yêu cầu rút `REQUESTED` mỗi tài xế.
+- `CHECK` dấu theo loại (`EARNING`/`DEPOSIT` > 0, `CASH_COLLECTED`/`PAYOUT` < 0), liên kết đơn/yêu cầu rút bắt buộc theo loại, số tiền nguyên đồng `NUMERIC(14,0)`.
+- Thao tác ADMIN ghi `admin_audit_logs` trong cùng transaction. Khách không thấy hoa hồng; tài xế thấy phần của mình.
+
+### Đối soát
+
+Trang **Quản trị → Tài chính**: tổng hợp theo kỳ (ngày giờ Việt Nam, mặc định đầu tháng → hôm nay, tối đa 366 ngày): số đơn đã thanh toán, doanh thu, hoa hồng, tiền mặt/chuyển khoản, thu nhập đã ghi, đã chi trả, đã nộp, điều chỉnh; và hiện tại: đơn chưa thanh toán, chuyển khoản chờ xác nhận, TruckGo nợ tài xế / tài xế nợ TruckGo, yêu cầu rút đang chờ. Kèm danh sách số dư từng tài xế và **xuất CSV sổ cái** (UTF-8 BOM, chống chèn công thức).
+
+### API (`/api/v1`)
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/customer/shipments/{id}/payment` | Chủ đơn | Số tiền, trạng thái, thông tin chuyển khoản |
+| POST | `/customer/shipments/{id}/payment/transfer` | Chủ đơn | `{reference}` → `AWAITING_CONFIRMATION` |
+| GET | `/driver/trips/{id}/payment` | Tài xế của đơn | Phần chia, hoa hồng, thu nhập của tôi |
+| POST | `/driver/trips/{id}/payment/cash` | Tài xế chính | Xác nhận đã thu tiền mặt |
+| GET | `/driver/wallet`, `/driver/wallet/entries`, `/driver/wallet/payouts` | `DRIVER` | Số dư, sổ cái, yêu cầu rút |
+| POST | `/driver/wallet/payouts`, `/driver/wallet/payouts/{id}/cancel` | `DRIVER` | Yêu cầu / hủy rút tiền |
+| GET | `/admin/payments?status=` | `ADMIN` | Khoản thanh toán |
+| POST | `/admin/payments/{id}/confirm` · `/reject` · `/cash` | `ADMIN` | Xác nhận / từ chối chuyển khoản, ghi nhận tiền mặt |
+| GET | `/admin/payouts?status=` | `ADMIN` | Yêu cầu rút tiền |
+| POST | `/admin/payouts/{id}/pay` · `/reject` | `ADMIN` | Đã chi trả `{reference}` / từ chối `{reason}` |
+| GET | `/admin/finance/summary?from=&to=` · `/balances?owing=` · `/ledger.csv?from=&to=` | `ADMIN` | Đối soát |
+| GET | `/admin/finance/drivers/{driverId}/wallet` · `/entries` | `ADMIN` | Ví của một tài xế |
+| POST | `/admin/finance/drivers/{driverId}/deposits` · `/adjustments` | `ADMIN` | `{amount, note}` |
+
+Mã lỗi: `PAYMENT_ALREADY_PAID`, `PAYMENT_AWAITING_CONFIRMATION`, `PAYMENT_NOT_AWAITING_CONFIRMATION`, `NOT_LEAD_DRIVER` (403), `INSUFFICIENT_BALANCE`, `PAYOUT_BELOW_MINIMUM`, `PAYOUT_ALREADY_REQUESTED`, `PAYOUT_NOT_REQUESTED`, `INVALID_AMOUNT`, `INVALID_PERIOD`.
+
+## Chat theo đơn (Sprint 7)
+
+- Người tham gia: chủ đơn và mọi tài xế có phân công `ACTIVE`/`FINISHED` (tài xế bị gỡ mất quyền). ADMIN chỉ đọc.
+- Nhắn được từ khi đơn có tài xế tới `CHAT_OPEN_AFTER_COMPLETION` (mặc định 7 ngày) sau khi hoàn thành; đơn hủy/hết hạn thì đóng (`CHAT_CLOSED`). Tin nhắn 1–1000 ký tự, không sửa/xóa; tối đa `CHAT_MAX_MESSAGES_PER_MINUTE` tin/phút/người (429).
+- Đã đọc lưu theo người (`shipment_chat_reads`); chỉ **tin chưa đọc đầu tiên** của một loạt mới tạo thông báo `CHAT_MESSAGE`, tránh làm ngập chuông.
+- Giao diện: khung chat trong chi tiết đơn (khách, admin chỉ đọc) và chi tiết chuyến (tài xế), tự làm mới mỗi 5 giây khi đang mở.
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET / POST | `/customer/shipments/{id}/chat` | Chủ đơn |
+| GET / POST | `/driver/trips/{id}/chat` | Tài xế của đơn |
+| POST | `/customer/shipments/{id}/chat/read`, `/driver/trips/{id}/chat/read` | Như trên |
+| GET | `/admin/shipments/{id}/chat` | `ADMIN` (chỉ đọc) |
+
 ## Cơ sở dữ liệu
 
 Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_driver_vehicle_tables.sql` (V1 giữ nguyên). Flyway tự chạy khi backend khởi động; database Sprint 1 chỉ có V1 nên V2 được áp dụng tiếp.
@@ -472,6 +533,8 @@ Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_d
 **V9** `V9__marketplace_completion.sql`: `shipment_assignments` (một dòng mỗi xe của đơn, slot, `busy_period TSTZRANGE`, exclusion constraint theo tài xế và theo xe, unique theo đơn), backfill phân công cho đơn đã gán; bỏ unique "một yêu cầu được chấp nhận mỗi đơn", thêm trạng thái yêu cầu `RELEASED`; `actor_type`/`system_actor` cho `shipment_status_histories` và `shipment_assignment_histories` (`changed_by`/`performed_by` cho phép NULL chỉ với `SYSTEM`); `assignment_id` và hành động `REPLACED` trong lịch sử phân công; `vehicles.body_type_code` (FK danh mục loại thùng, NULL = chưa khai báo); `notifications.event_key` unique theo người nhận.
 
 **V10** `V10__driver_ratings.sql`: `driver_ratings` (đơn, tài xế, khách, `stars` 1–5 `CHECK`, `comment` ≤ 500, `created_at`; unique `(shipment_id, driver_id)`; index `(driver_id, created_at DESC)`).
+
+**V11** `V11__payments_wallet_chat.sql`: `shipment_payments` (một dòng/đơn, `CHECK` trạng thái/phương thức/số tiền, backfill cho đơn đã `COMPLETED` với hoa hồng 10%), `driver_payouts` (unique một yêu cầu `REQUESTED`/tài xế), `wallet_entries` (sổ cái chỉ ghi thêm, `CHECK` dấu theo loại, unique theo tài xế-đơn-loại), `shipment_messages`, `shipment_chat_reads`.
 
 Mọi thời điểm là `TIMESTAMPTZ` (UTC). Có index cho email, phone, role, status, driver_id, trạng thái duyệt + `submitted_at`. Không có xóa vật lý tài khoản; vô hiệu hóa bằng `SUSPENDED/LOCKED`.
 
@@ -535,6 +598,11 @@ Sao chép `.env.example` → `.env`. Biến mới của Sprint 2:
 | `TRACKING_MAX_FUTURE_SKEW` / `TRACKING_MAX_AGE` | `2m` / `10m` | Lệch giờ thiết bị chấp nhận được |
 | `TRACKING_MAX_SPEED_KMH` | `200` | Bước nhảy nhanh hơn bị từ chối |
 | `TRACKING_MOVING_INTERVAL` / `TRACKING_IDLE_INTERVAL` / `TRACKING_MIN_DISTANCE_METERS` | `8s` / `30s` / `25` | Chính sách gửi cho ứng dụng tài xế |
+| `COMMISSION_RATE` | `0.10` | Hoa hồng nền tảng (0–1), chụp lại vào từng khoản thanh toán |
+| `PAYOUT_MINIMUM` | `50000` | Số tiền rút tối thiểu (đồng) |
+| `PLATFORM_BANK_NAME` / `PLATFORM_BANK_ACCOUNT_NUMBER` / `PLATFORM_BANK_ACCOUNT_HOLDER` | rỗng | Tài khoản nhận chuyển khoản; để trống số tài khoản thì ẩn lựa chọn chuyển khoản |
+| `PLATFORM_TRANSFER_PREFIX` | `TRUCKGO` | Tiền tố nội dung chuyển khoản |
+| `CHAT_OPEN_AFTER_COMPLETION` / `CHAT_MAX_MESSAGES_PER_MINUTE` | `7d` / `20` | Chat theo đơn |
 | `RATING_WINDOW` | `30d` | Thời hạn khách đánh giá tài xế sau khi đơn hoàn thành |
 | `SESSION_CLEANUP_ENABLED` / `SESSION_CLEANUP_RETENTION` / `SESSION_CLEANUP_INTERVAL` / `SESSION_CLEANUP_BATCH_SIZE` | `true` / `30d` / `6h` / `500` | Job xóa phiên refresh đã hết hạn |
 | `TRACKING_LATEST_TTL` / `TRACKING_RETENTION` | `30m` / `90d` | TTL điểm mới nhất trong Redis, thời gian giữ lịch sử GPS của chuyến đã kết thúc |
@@ -663,7 +731,14 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 
 - Đánh giá chỉ một chiều (khách → tài xế); chưa có kiểm duyệt/ẩn nhận xét bởi ADMIN, chưa có tài xế đánh giá khách.
 - Điểm trung bình tính trực tiếp từ bảng `driver_ratings` mỗi lần hiển thị (có index theo tài xế); khi lượng dữ liệu lớn nên lưu tổng hợp vào `driver_profiles`.
-- Chưa có thanh toán, ví, đối soát, hoa hồng và chat.
+
+**Sprint 7**
+
+- Chưa tích hợp cổng thanh toán online; chuyển khoản do ADMIN đối chiếu sao kê thủ công (chưa đọc sao kê/webhook ngân hàng). Tích hợp VNPay/MoMo sau này cần thêm một adapter gọi `PaymentService` khi nhận IPN/webhook (chuyển `PENDING` → `PAID` và quyết toán như chuyển khoản).
+- Hoa hồng một tỉ lệ chung (theo biến môi trường), chưa theo loại xe/khu vực; đổi tỉ lệ chỉ áp dụng cho đơn hoàn thành sau đó.
+- Đơn nhiều xe chia đều thu nhập giữa các tài xế, chưa theo loại xe/quãng đường từng xe.
+- Chưa xuất hóa đơn VAT/chứng từ; chưa hoàn tiền/khiếu nại thanh toán.
+- Chat làm mới bằng polling 5 giây (chưa đẩy qua SSE), chưa gửi ảnh/tệp.
 
 **Sprint 6**
 
