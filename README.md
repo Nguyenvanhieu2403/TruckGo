@@ -1,4 +1,4 @@
-# TruckGo — Sprint 6
+# TruckGo
 
 Nền tảng kết nối khách hàng thuê xe tải với tài xế.
 
@@ -7,7 +7,11 @@ Nền tảng kết nối khách hàng thuê xe tải với tài xế.
 - Sprint 3: **quản lý đơn vận chuyển** — wizard 5 bước, nhiều điểm giao, nhiều dòng hàng, tổng trọng lượng/thể tích do máy chủ tính, yêu cầu xe, dịch vụ bổ sung, ảnh hàng hóa trên MinIO, lưu nháp/đăng/sửa/hủy/xóa nháp, lịch sử trạng thái.
 - Sprint 4: **Pricing Engine** — bảng giá theo loại xe do ADMIN quản lý, tính giá theo quãng đường thực tế, khối lượng, thể tích, dịch vụ, điểm dừng, khung giờ và phụ phí khác; báo giá có phiên bản và snapshot, khách xác nhận/từ chối, ADMIN xử lý báo giá thủ công.
 
-Chưa có: tài xế tìm/nhận đơn (Sprint 5), GPS, thanh toán, ví, đối soát, hoa hồng, chat, đánh giá.
+- Sprint 5: **Marketplace tài xế** — tìm/nhận đơn, đơn nhiều xe, chống trùng lịch, gỡ/thay tài xế, thông báo realtime.
+- Sprint 6: **thực hiện chuyến và GPS** — vòng đời chuyến, theo dõi vị trí, ảnh mốc, OTP nhận hàng, sự cố.
+- Hoàn thiện (nhánh `main`): **đánh giá tài xế**, job dọn phiên đăng nhập hết hạn, giao diện admin đổi trạng thái người dùng.
+
+Chưa có: thanh toán, ví, đối soát, hoa hồng, chat.
 
 ## Kiến trúc
 
@@ -423,6 +427,32 @@ Tài xế báo sự cố (loại, mô tả, ảnh, vị trí) từ khi được 
 
 Giao diện: `/driver/trips`, `/driver/trips/:id`, `/driver/trips/:id/navigation`, `/driver/trips/:id/incidents`, `/customer/shipments/:id/tracking`, `/admin/incidents`, `/admin/incidents/:id`.
 
+## Đánh giá tài xế và hoàn thiện
+
+Toàn bộ các nhánh sprint (`sprint-1` … `sprint-6`, `*-completion`, `fix-gps-position-unavailable`) đã nằm trên **`main`** (lịch sử tuyến tính, không cần merge commit). CI chạy cho `main` và `sprint-*`.
+
+### Đánh giá tài xế
+
+- Chủ đơn đánh giá **từng tài xế đã thực hiện đơn** (phân công `FINISHED`; tài xế bị gỡ trước chuyến không được đánh giá) khi đơn ở `COMPLETED`, **1–5 sao** + nhận xét tối đa 500 ký tự, **một lần mỗi đơn và tài xế**, trong `RATING_WINDOW` (mặc định 30 ngày) kể từ lúc hoàn thành. Đánh giá không sửa/xóa được.
+- Unique `(shipment_id, driver_id)` chặn gửi trùng khi hai request tới cùng lúc (`409 ALREADY_RATED`).
+- Tài xế nhận thông báo realtime `DRIVER_RATED` và xem điểm trung bình + danh sách đánh giá tại `/driver/ratings` — **không lộ danh tính khách hàng**.
+- Khi chọn tài xế, khách thấy điểm trung bình (làm tròn 1 chữ số) và số lượt đánh giá cạnh số chuyến đã hoàn thành (`DriverBrief.averageRating`, `ratingCount`).
+- Mã lỗi: `SHIPMENT_NOT_COMPLETED` (409), `RATING_WINDOW_CLOSED` (409), `ALREADY_RATED` (409), `DRIVER_NOT_ON_SHIPMENT` (404). Đơn của người khác → 404; tài xế/admin gọi API của khách → 403.
+
+| Method | Path | Quyền | Mô tả |
+|---|---|---|---|
+| GET | `/customer/shipments/{id}/ratings` | Chủ đơn | Tài xế đã thực hiện đơn, đánh giá đã gửi, `canRate`, `rateUntil`, `closedReason` |
+| POST | `/customer/shipments/{id}/ratings` | Chủ đơn | `{driverId, stars, comment?}` → 201 |
+| GET | `/drivers/me/ratings?page=&size=` | `DRIVER` | `count`, `average`, danh sách đánh giá (mã đơn, sao, nhận xét, thời điểm) |
+
+### Dọn phiên đăng nhập
+
+Job `AuthSessionCleanupJob` (mỗi `SESSION_CLEANUP_INTERVAL`, mặc định 6h) xóa dòng `auth_sessions` đã **hết hạn quá `SESSION_CLEANUP_RETENTION`** (mặc định 30 ngày), theo lô `SESSION_CLEANUP_BATCH_SIZE` (mỗi lô một transaction, tối đa 50 lô mỗi lần chạy). Chỉ dựa vào `expires_at`: phiên `ROTATED`/bị thu hồi vẫn được giữ tới khi hết hạn nên phát hiện tái sử dụng token không bị ảnh hưởng. Liên kết `replaced_by_session_id` được gỡ trước khi xóa. Chạy an toàn trên nhiều instance.
+
+### Admin đổi trạng thái người dùng
+
+Trang **Quản trị → Người dùng** có nút *Tạm ngưng / Khóa / Mở khóa* cho khách hàng và tài xế (không áp dụng cho tài khoản quản trị hay chính mình), bắt buộc lý do 5–500 ký tự và xác nhận; khóa/tạm ngưng đăng xuất người dùng khỏi mọi thiết bị (API `POST /admin/users/{id}/status` có sẵn từ Sprint 2).
+
 ## Cơ sở dữ liệu
 
 Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_driver_vehicle_tables.sql` (V1 giữ nguyên). Flyway tự chạy khi backend khởi động; database Sprint 1 chỉ có V1 nên V2 được áp dụng tiếp.
@@ -440,6 +470,8 @@ Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_d
 **V4** `V4__create_pricing_engine_tables.sql`: `pricing_configs` (theo `vehicle_types`, thời gian hiệu lực, exclusion constraint), `pricing_service_fees` (theo `shipment_service_definitions`/options), `pricing_time_rules`, `pricing_extra_fees`, `pricing_config_histories` (JSONB), `shipment_quotes` (unique `quote_code` và `(shipment_id, quote_version)`, unique index một báo giá hiện hành/đơn, `CHECK` tổng = tổng thành phần, snapshot JSONB), `shipment_quote_items` (số tiền nguyên đồng). Tiền dùng `NUMERIC`, thời gian `TIMESTAMPTZ`; báo giá không bao giờ bị xóa vật lý.
 
 **V9** `V9__marketplace_completion.sql`: `shipment_assignments` (một dòng mỗi xe của đơn, slot, `busy_period TSTZRANGE`, exclusion constraint theo tài xế và theo xe, unique theo đơn), backfill phân công cho đơn đã gán; bỏ unique "một yêu cầu được chấp nhận mỗi đơn", thêm trạng thái yêu cầu `RELEASED`; `actor_type`/`system_actor` cho `shipment_status_histories` và `shipment_assignment_histories` (`changed_by`/`performed_by` cho phép NULL chỉ với `SYSTEM`); `assignment_id` và hành động `REPLACED` trong lịch sử phân công; `vehicles.body_type_code` (FK danh mục loại thùng, NULL = chưa khai báo); `notifications.event_key` unique theo người nhận.
+
+**V10** `V10__driver_ratings.sql`: `driver_ratings` (đơn, tài xế, khách, `stars` 1–5 `CHECK`, `comment` ≤ 500, `created_at`; unique `(shipment_id, driver_id)`; index `(driver_id, created_at DESC)`).
 
 Mọi thời điểm là `TIMESTAMPTZ` (UTC). Có index cho email, phone, role, status, driver_id, trạng thái duyệt + `submitted_at`. Không có xóa vật lý tài khoản; vô hiệu hóa bằng `SUSPENDED/LOCKED`.
 
@@ -503,6 +535,8 @@ Sao chép `.env.example` → `.env`. Biến mới của Sprint 2:
 | `TRACKING_MAX_FUTURE_SKEW` / `TRACKING_MAX_AGE` | `2m` / `10m` | Lệch giờ thiết bị chấp nhận được |
 | `TRACKING_MAX_SPEED_KMH` | `200` | Bước nhảy nhanh hơn bị từ chối |
 | `TRACKING_MOVING_INTERVAL` / `TRACKING_IDLE_INTERVAL` / `TRACKING_MIN_DISTANCE_METERS` | `8s` / `30s` / `25` | Chính sách gửi cho ứng dụng tài xế |
+| `RATING_WINDOW` | `30d` | Thời hạn khách đánh giá tài xế sau khi đơn hoàn thành |
+| `SESSION_CLEANUP_ENABLED` / `SESSION_CLEANUP_RETENTION` / `SESSION_CLEANUP_INTERVAL` / `SESSION_CLEANUP_BATCH_SIZE` | `true` / `30d` / `6h` / `500` | Job xóa phiên refresh đã hết hạn |
 | `TRACKING_LATEST_TTL` / `TRACKING_RETENTION` | `30m` / `90d` | TTL điểm mới nhất trong Redis, thời gian giữ lịch sử GPS của chuyến đã kết thúc |
 | `TRACKING_STREAM_TIMEOUT` / `TRACKING_HEARTBEAT` | `10m` / `20s` | Vòng đời và heartbeat của luồng SSE |
 
@@ -625,10 +659,15 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 
 ## Giới hạn còn tồn tại
 
+**Hoàn thiện (main)**
+
+- Đánh giá chỉ một chiều (khách → tài xế); chưa có kiểm duyệt/ẩn nhận xét bởi ADMIN, chưa có tài xế đánh giá khách.
+- Điểm trung bình tính trực tiếp từ bảng `driver_ratings` mỗi lần hiển thị (có index theo tài xế); khi lượng dữ liệu lớn nên lưu tổng hợp vào `driver_profiles`.
+- Chưa có thanh toán, ví, đối soát, hoa hồng và chat.
+
 **Sprint 6**
 
 - Chưa có adapter SMS/Zalo cho OTP; kênh mặc định là thông báo trong ứng dụng của chính khách hàng (mã chỉ đọc được khi còn hiệu lực). Người nhận khác chủ đơn chưa nhận được mã.
-- Bản đồ chưa vẽ trong ứng dụng (cần key Google Maps/Mapbox cho trình duyệt và một `MapProvider`); hiện dùng danh sách + link mở Google Maps.
 - Web không gửi GPS khi chạy nền/tắt màn hình; tracking nền cần app native. Không có ETA.
 - Chưa có quy trình bỏ qua điểm dừng, hủy/đổi tài xế khi đang chạy chuyến, hay xử lý giao thất bại ngoài việc báo sự cố.
 - Kiểm tra vị trí ở mức hợp lý (thời gian, thứ tự, tốc độ nhảy) — không chống được thiết bị bị giả lập GPS chủ đích.
@@ -644,7 +683,7 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 - Đơn `ASSIGNED` vẫn không hủy được (quy tắc Sprint 3); muốn hủy thì gỡ tài xế trước.
 - Luồng SSE giữ trong bộ nhớ từng instance (fan-out qua Redis Pub/Sub); chưa có push mobile/email.
 - Danh sách cache tối đa 30s nên một đơn vừa qua hạn nhận có thể còn hiện tới 30s; gửi yêu cầu luôn kiểm tra lại nên không nhận nhầm.
-- Chưa có ảnh đại diện/đánh giá tài xế (chưa có dữ liệu); hiển thị số chuyến hoàn thành thật.
+- Chưa có ảnh đại diện tài xế; hiển thị số chuyến hoàn thành và điểm đánh giá thật.
 
 
 **Sprint 4**
@@ -672,6 +711,5 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 - Access token còn hiệu lực tới 15 phút sau logout (không có denylist). Tài khoản bị khóa thì bị chặn ngay.
 - Rate limit theo IP dựa trên `X-Forwarded-For` do nginx đặt (`$remote_addr`). Cổng 8080 của backend đang được publish trong Compose; nếu backend lộ trực tiếp ra ngoài, header này có thể bị giả mạo — production chỉ nên mở backend sau reverse proxy tin cậy. Giới hạn theo identifier không bị ảnh hưởng.
 - Chưa có upload ảnh GPLX/đăng kiểm (chờ hạ tầng lưu trữ tệp); chưa có danh mục loại xe cấu hình được.
-- Bảng `auth_sessions` chưa có job dọn session hết hạn; chưa giới hạn số phiên đồng thời mỗi người dùng.
-- Giao diện admin chưa có nút đổi trạng thái người dùng (API `POST /admin/users/{id}/status` đã có).
+- Chưa giới hạn số phiên đồng thời mỗi người dùng (phiên hết hạn đã được job dọn định kỳ).
 - Khóa JWT là HMAC đối xứng; nếu sau này có nhiều dịch vụ cần xác minh token, nên chuyển sang RS256/JWKS.
