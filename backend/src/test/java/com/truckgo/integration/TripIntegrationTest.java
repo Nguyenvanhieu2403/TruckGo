@@ -488,4 +488,142 @@ class TripIntegrationTest extends IntegrationTestSupport {
         send(post(ratings), trip.customer(), Map.of("driverId", trip.driver().profileId(), "stars", 5))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("RATING_WINDOW_CLOSED"));
     }
+
+    // ------------------------------------------------------------------ payments, wallet, chat
+
+    @Test void cashPaymentIsConfirmedByTheLeadDriverAndBooksTheCommissionAsOwed() throws Exception {
+        Trip trip = completed();
+        String paymentUrl = "/api/v1/customer/shipments/" + trip.id() + "/payment";
+        JsonNode shipment = data(send(get("/api/v1/shipments/" + trip.id()), trip.customer(), null));
+        java.math.BigDecimal price = shipment.get("estimatedPrice").decimalValue();
+        assertThat(shipment.get("finalPrice").decimalValue()).isEqualByComparingTo(price);
+
+        JsonNode payment = data(send(get(paymentUrl), trip.customer(), null).andExpect(status().isOk()));
+        java.math.BigDecimal amount = payment.get("amount").decimalValue();
+        java.math.BigDecimal commission = amount.multiply(new java.math.BigDecimal("0.10")).setScale(0, java.math.RoundingMode.HALF_UP);
+        assertThat(amount).isEqualByComparingTo(price.setScale(0, java.math.RoundingMode.HALF_UP));
+        assertThat(payment.get("status").asText()).isEqualTo("PENDING");
+        assertThat(payment.has("commissionAmount")).isFalse();
+        assertThat(data(send(get("/api/v1/notifications?size=50"), trip.customer(), null)).get("items").findValuesAsText("type")).contains("PAYMENT_DUE");
+
+        String driverPayment = "/api/v1/driver/trips/" + trip.id() + "/payment";
+        JsonNode mine = data(send(get(driverPayment), trip.driver().session(), null).andExpect(status().isOk()));
+        assertThat(mine.get("canConfirmCash").asBoolean()).isTrue();
+        assertThat(mine.get("myCommission").decimalValue()).isEqualByComparingTo(commission);
+        send(get(paymentUrl), customer(), null).andExpect(status().isNotFound());
+
+        send(post(driverPayment + "/cash"), trip.driver().session(), null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAID")).andExpect(jsonPath("$.data.method").value("CASH"));
+        send(post(driverPayment + "/cash"), trip.driver().session(), null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("PAYMENT_ALREADY_PAID"));
+        send(post(paymentUrl + "/transfer"), trip.customer(), Map.of("reference", "FT1")).andExpect(status().isConflict());
+
+        JsonNode wallet = data(send(get("/api/v1/driver/wallet"), trip.driver().session(), null));
+        assertThat(wallet.get("balance").decimalValue()).isEqualByComparingTo(commission.negate());
+        assertThat(data(send(get("/api/v1/driver/wallet/entries"), trip.driver().session(), null)).get("items").findValuesAsText("type"))
+                .containsExactlyInAnyOrder("EARNING", "CASH_COLLECTED");
+        assertThat(jdbc.queryForObject("select count(*) from wallet_entries where shipment_id = ?::uuid", Long.class, trip.id())).isEqualTo(2);
+
+        String driverId = trip.driver().profileId();
+        JsonNode owing = data(send(get("/api/v1/admin/finance/balances?owing=true&size=100"), admin, null).andExpect(status().isOk()));
+        assertThat(owing.get("items").findValuesAsText("driverId")).contains(driverId);
+        send(post("/api/v1/admin/finance/drivers/" + driverId + "/deposits"), admin, Map.of("amount", commission, "note", "Nộp hoa hồng tiền mặt"))
+                .andExpect(status().isCreated());
+        assertThat(data(send(get("/api/v1/driver/wallet"), trip.driver().session(), null)).get("balance").decimalValue()).isEqualByComparingTo("0");
+        send(post("/api/v1/admin/finance/drivers/" + driverId + "/deposits"), admin, Map.of("amount", -5, "note", "Số âm không hợp lệ"))
+                .andExpect(status().isBadRequest());
+
+        JsonNode summary = data(send(get("/api/v1/admin/finance/summary"), admin, null).andExpect(status().isOk()));
+        assertThat(summary.get("paidOrders").asLong()).isGreaterThanOrEqualTo(1);
+        assertThat(summary.get("commission").decimalValue()).isGreaterThanOrEqualTo(commission);
+        assertThat(jdbc.queryForObject("select count(*) from admin_audit_logs where action = 'WALLET_DEPOSIT' and target_id = ?::uuid", Long.class, driverId))
+                .isEqualTo(1);
+    }
+
+    @Test void bankTransferNeedsAdminConfirmationThenTheDriverCanBePaidOut() throws Exception {
+        Trip trip = completed();
+        String paymentUrl = "/api/v1/customer/shipments/" + trip.id() + "/payment";
+        String driverPayment = "/api/v1/driver/trips/" + trip.id() + "/payment";
+        send(post(paymentUrl + "/transfer"), trip.customer(), Map.of("reference", " ")).andExpect(status().isBadRequest());
+        send(post(paymentUrl + "/transfer"), trip.customer(), Map.of("reference", "FT2611170001")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("AWAITING_CONFIRMATION"));
+        send(post(driverPayment + "/cash"), trip.driver().session(), null)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("PAYMENT_AWAITING_CONFIRMATION"));
+
+        String paymentId = data(send(get(paymentUrl), trip.customer(), null)).get("id").asText();
+        send(post("/api/v1/admin/payments/" + paymentId + "/reject"), admin, Map.of("reason", "Không thấy giao dịch")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"));
+        assertThat(data(send(get(paymentUrl), trip.customer(), null)).get("rejectionReason").asText()).contains("Không thấy");
+        send(post(paymentUrl + "/transfer"), trip.customer(), Map.of("reference", "FT2611170002")).andExpect(status().isOk());
+        send(post("/api/v1/admin/payments/" + paymentId + "/confirm"), customer(), null).andExpect(status().isForbidden());
+        send(post("/api/v1/admin/payments/" + paymentId + "/confirm"), admin, null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAID")).andExpect(jsonPath("$.data.method").value("BANK_TRANSFER"));
+        send(post("/api/v1/admin/payments/" + paymentId + "/confirm"), admin, null).andExpect(status().isConflict());
+
+        JsonNode wallet = data(send(get("/api/v1/driver/wallet"), trip.driver().session(), null));
+        java.math.BigDecimal earning = data(send(get(driverPayment), trip.driver().session(), null)).get("myEarning").decimalValue();
+        assertThat(wallet.get("balance").decimalValue()).isEqualByComparingTo(earning);
+        assertThat(earning.signum()).isPositive();
+
+        String payouts = "/api/v1/driver/wallet/payouts";
+        Map<String, Object> bank = new HashMap<String, Object>(Map.of("bankName", "Vietcombank", "accountNumber", "0123456789", "accountHolder", "NGUYEN VAN TAI"));
+        bank.put("amount", 1000);
+        send(post(payouts), trip.driver().session(), bank).andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("PAYOUT_BELOW_MINIMUM"));
+        bank.put("amount", earning.add(java.math.BigDecimal.ONE));
+        send(post(payouts), trip.driver().session(), bank).andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("INSUFFICIENT_BALANCE"));
+        bank.put("amount", earning);
+        String payoutId = data(send(post(payouts), trip.driver().session(), bank).andExpect(status().isCreated())).get("id").asText();
+        send(post(payouts), trip.driver().session(), bank).andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("PAYOUT_ALREADY_REQUESTED"));
+        assertThat(data(send(get("/api/v1/driver/wallet"), trip.driver().session(), null)).get("available").decimalValue()).isEqualByComparingTo("0");
+
+        send(post("/api/v1/admin/payouts/" + payoutId + "/pay"), admin, Map.of("reference", "VCB-OUT-1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAID"));
+        send(post("/api/v1/admin/payouts/" + payoutId + "/pay"), admin, Map.of("reference", "VCB-OUT-1"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("PAYOUT_NOT_REQUESTED"));
+        assertThat(data(send(get("/api/v1/driver/wallet"), trip.driver().session(), null)).get("balance").decimalValue()).isEqualByComparingTo("0");
+        assertThat(data(send(get("/api/v1/notifications?size=50"), trip.driver().session(), null)).get("items").findValuesAsText("type")).contains("PAYOUT_PAID");
+
+        String code = data(send(get("/api/v1/shipments/" + trip.id()), trip.customer(), null)).get("shipmentCode").asText();
+        String csv = mvc.perform(get("/api/v1/admin/finance/ledger.csv").header("Authorization", bearer(admin))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv).startsWith("\uFEFF").contains(code).contains("PAYOUT").contains("EARNING");
+        send(get("/api/v1/admin/finance/summary?from=2026-12-01&to=2026-11-01"), admin, null).andExpect(status().isBadRequest());
+    }
+
+    @Test void customerAndDriverChatOnTheirOrderOnly() throws Exception {
+        Trip trip = assignedTrip(1);
+        String customerChat = "/api/v1/customer/shipments/" + trip.id() + "/chat";
+        String driverChat = "/api/v1/driver/trips/" + trip.id() + "/chat";
+
+        send(post(customerChat), trip.customer(), Map.of("body", "  Anh tới chưa ạ?  ")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.body").value("Anh tới chưa ạ?")).andExpect(jsonPath("$.data.mine").value(true));
+        send(post(customerChat), trip.customer(), Map.of("body", "Cổng số 2 nhé")).andExpect(status().isCreated());
+        send(post(customerChat), trip.customer(), Map.of("body", "   ")).andExpect(status().isBadRequest());
+
+        JsonNode seen = data(send(get(driverChat), trip.driver().session(), null).andExpect(status().isOk()));
+        assertThat(seen.get("unread").asLong()).isEqualTo(2);
+        assertThat(seen.get("writable").asBoolean()).isTrue();
+        assertThat(seen.get("messages").findValuesAsText("body")).containsExactly("Anh tới chưa ạ?", "Cổng số 2 nhé");
+        assertThat(seen.at("/messages/0/mine").asBoolean()).isFalse();
+        long chatNotifications = 0;
+        for (JsonNode n : data(send(get("/api/v1/notifications?size=50"), trip.driver().session(), null)).get("items"))
+            if (n.get("type").asText().equals("CHAT_MESSAGE")) chatNotifications++;
+        assertThat(chatNotifications).isEqualTo(1);
+
+        send(post(driverChat + "/read"), trip.driver().session(), null).andExpect(status().isOk());
+        assertThat(data(send(get(driverChat), trip.driver().session(), null)).get("unread").asLong()).isZero();
+        send(post(driverChat), trip.driver().session(), Map.of("body", "5 phút nữa em tới")).andExpect(status().isCreated());
+        assertThat(data(send(get(customerChat), trip.customer(), null)).get("unread").asLong()).isEqualTo(1);
+
+        send(get(customerChat), customer(), null).andExpect(status().isNotFound());
+        Trip other = assignedTrip(1);
+        send(get("/api/v1/driver/trips/" + trip.id() + "/chat"), other.driver().session(), null).andExpect(status().isNotFound());
+        JsonNode adminView = data(send(get("/api/v1/admin/shipments/" + trip.id() + "/chat"), admin, null).andExpect(status().isOk()));
+        assertThat(adminView.get("messages")).hasSize(3);
+        assertThat(adminView.get("writable").asBoolean()).isFalse();
+
+        jdbc.update("update shipments set status = 'CANCELLED', cancelled_at = now(), cancellation_reason = 'Thử đóng chat' where id = ?::uuid", other.id());
+        send(post("/api/v1/customer/shipments/" + other.id() + "/chat"), other.customer(), Map.of("body", "Còn đó không?"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("CHAT_CLOSED"));
+    }
 }
