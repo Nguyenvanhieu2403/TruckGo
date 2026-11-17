@@ -93,4 +93,7 @@ export class AdminApi {
     if (filter.status) params = params.set('status', filter.status);
     return this.http.get<ApiResponse<PageResponse<User>>>(`${API_BASE}/admin/users`, { params }).pipe(map(r => r.data));
   }
+  changeUserStatus(id: string, status: UserStatus, reason?: string): Observable<User> {
+    return this.http.post<ApiResponse<User>>(`${API_BASE}/admin/users/${id}/status`, { status, reason: reason || null }).pipe(map(r => r.data));
+  }
 }
