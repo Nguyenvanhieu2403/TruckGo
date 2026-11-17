@@ -128,11 +128,12 @@ export class NotificationBellComponent implements OnInit {
 
   /** Where a notification leads depends on who receives it. */
   link(n: AppNotification): string[] | null {
-    if (!n.referenceId) return null;
     const role = this.auth.role();
+    if ((n.type === 'PAYOUT_PAID' || n.type === 'PAYOUT_REJECTED') && role === 'DRIVER') return ['/driver/wallet'];
+    if (!n.referenceId) return null;
     if (n.referenceType === 'APPLICATION' && role === 'DRIVER') return ['/driver/applications', n.referenceId];
     if (n.referenceType === 'SHIPMENT' && role === 'CUSTOMER')
-      return n.type.startsWith('APPLICATION') || n.type.startsWith('SHIPMENT_') || n.type === 'ASSIGNMENT_RELEASED'
+      return n.type.startsWith('APPLICATION') || n.type.startsWith('SHIPMENT_') || n.type === 'ASSIGNMENT_RELEASED' || n.type.startsWith('PAYMENT_') || n.type === 'CHAT_MESSAGE'
         ? ['/customer/shipments', n.referenceId] : ['/customer/shipments', n.referenceId, 'tracking'];
     if (n.type === 'DRIVER_RATED' && role === 'DRIVER') return ['/driver/ratings'];
     // A driver removed from an order no longer has its trip.

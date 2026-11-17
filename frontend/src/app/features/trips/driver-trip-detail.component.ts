@@ -15,6 +15,8 @@ import { SHIPMENT_STATUS_LABELS, formatKg, formatM3 } from '../shipments/shipmen
 import { ShipmentStatusBadgeComponent } from '../shipments/shipment-status-badge.component';
 import { GpsPanelComponent } from './gps-panel.component';
 import { NEXT_ACTION_HINTS, NEXT_ACTION_LABELS, directionsLink, telLink } from './trip-labels';
+import { DriverPaymentPanelComponent } from '../payments/driver-payment-panel.component';
+import { ChatPanelComponent } from '../chat/chat-panel.component';
 
 const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start' | 'deliver'>> = {
   ARRIVE_PICKUP: 'arrived', CONFIRM_PICKUP: 'pickup', START_TRIP: 'start', DELIVER: 'deliver',
@@ -24,7 +26,7 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
 @Component({
   selector: 'app-driver-trip-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, FormsModule, RouterLink, ShipmentStatusBadgeComponent, ConfirmDialogComponent, PhotoStripComponent, GpsPanelComponent],
+  imports: [DatePipe, DecimalPipe, FormsModule, RouterLink, ShipmentStatusBadgeComponent, ConfirmDialogComponent, PhotoStripComponent, GpsPanelComponent, DriverPaymentPanelComponent, ChatPanelComponent],
   template: `
   <main class="container">
     <a routerLink="/driver/trips" class="kicker">← Chuyến của tôi</a>
@@ -35,7 +37,8 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
           <a class="btn btn-ghost" [routerLink]="['/driver/trips', t.id, 'navigation']">Dẫn đường</a>
           <a class="btn btn-ghost" [routerLink]="['/driver/trips', t.id, 'incidents']">Sự cố@if (t.openIncidents) { ({{ t.openIncidents }}) }</a></div></div>
       @if (t.awaitingCustomerConfirmation) { <div class="alert alert-info">Đã giao hàng. Đang chờ khách hàng xác nhận bằng mã OTP.</div> }
-      @if (t.status === 'COMPLETED') { <div class="alert alert-success">Chuyến đã hoàn thành lúc {{ t.milestones.completedAt | date: 'HH:mm dd/MM/yyyy' }}.</div> }
+      @if (t.status === 'COMPLETED') { <div class="alert alert-success">Chuyến đã hoàn thành lúc {{ t.milestones.completedAt | date: 'HH:mm dd/MM/yyyy' }}.</div>
+        <app-driver-payment-panel [shipmentId]="t.id" /> }
 
       <div class="detail-grid">
         <div>
@@ -96,6 +99,7 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
             </dl>
           </section>
           <section class="card"><h2>Ảnh của chuyến</h2><app-photo-strip [photos]="t.photos" /></section>
+          <app-chat-panel [shipmentId]="t.id" mode="driver" />
           <section class="card"><h2>Hành trình</h2>
             <ol class="timeline">@for (h of t.statusHistory; track h.createdAt) {
               <li><strong>{{ statusLabels[h.newStatus] }}</strong><span class="muted">{{ h.createdAt | date: 'HH:mm dd/MM/yyyy' }}</span>@if (h.changeReason) { <em>{{ h.changeReason }}</em> }</li>

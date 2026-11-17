@@ -13,11 +13,13 @@ import { CancelDialogComponent } from './cancel-dialog.component';
 import { SHIPMENT_STATUS_LABELS, formatKg, formatM3 } from './shipment-labels';
 import { ShipmentStatusBadgeComponent } from './shipment-status-badge.component';
 import { RatingPanelComponent } from '../ratings/rating-panel.component';
+import { PaymentPanelComponent } from '../payments/payment-panel.component';
+import { ChatPanelComponent } from '../chat/chat-panel.component';
 
 @Component({
   selector: 'app-shipment-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent, PaymentPanelComponent, ChatPanelComponent],
   template: `
   <main class="container">
     <a [routerLink]="admin() ? '/admin/shipments' : '/customer/shipments'" class="kicker">← Danh sách đơn</a>
@@ -80,7 +82,8 @@ import { RatingPanelComponent } from '../ratings/rating-panel.component';
             <app-applicants-panel [shipmentId]="s.id" [canChoose]="s.status === 'PUBLISHED' && !s.assignment" [vehicleCount]="s.vehicle.vehicleCount"
               [assignedCount]="s.assignments?.length ?? 0" [refresh]="refreshes()" (changed)="reload()" />
           }
-          @if (!admin() && s.status === 'COMPLETED') { <app-rating-panel [shipmentId]="s.id" /> }
+          @if (!admin() && s.status === 'COMPLETED') { <app-payment-panel [shipmentId]="s.id" /> <app-rating-panel [shipmentId]="s.id" /> }
+          @if (hasChat(s.status)) { <app-chat-panel [shipmentId]="s.id" [mode]="admin() ? 'admin' : 'customer'" /> }
           <app-quote-panel [shipmentId]="s.id" [owner]="!admin()" [shipmentOpen]="s.status === 'DRAFT' || s.status === 'PUBLISHED'" (changed)="reload()" />
           <section class="card"><h2>Tổng quan</h2>
             <dl class="dl compact">
@@ -133,6 +136,11 @@ export class ShipmentDetailComponent implements OnInit {
   ngOnInit(): void { this.reload(); }
 
   /** Orders that reached the marketplace and need (or had) several vehicles, or already have a driver. */
+  /** Chat exists once a driver is on the order; the panel itself says when it is closed. */
+  hasChat(status: ShipmentDetail['status']): boolean {
+    return ['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'COMPLETED'].includes(status);
+  }
+
   showAssignments(s: ShipmentDetail): boolean {
     return s.status !== 'DRAFT' && (s.vehicle.vehicleCount > 1 || !!s.assignments?.length || !!s.assignment);
   }

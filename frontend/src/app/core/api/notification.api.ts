@@ -6,7 +6,7 @@ import { toParams } from './marketplace.api';
 
 export type NotificationType = 'APPLICATION_RECEIVED' | 'APPLICATION_WITHDRAWN' | 'APPLICATION_ACCEPTED' | 'APPLICATION_REJECTED' | 'APPLICATION_EXPIRED' | 'SHIPMENT_EXPIRED'
   | 'SHIPMENT_FULLY_ASSIGNED' | 'ASSIGNMENT_RELEASED' | 'TRIP_STATUS_CHANGED' | 'DELIVERY_OTP' | 'DELIVERY_CONFIRMED' | 'TRIP_INCIDENT' | 'INCIDENT_UPDATED'
-  | 'DRIVER_RATED';
+  | 'DRIVER_RATED' | 'PAYMENT_DUE' | 'PAYMENT_CONFIRMED' | 'PAYMENT_REJECTED' | 'PAYOUT_PAID' | 'PAYOUT_REJECTED' | 'CHAT_MESSAGE';
 export interface AppNotification {
   id: string; type: NotificationType; title: string; content: string; referenceType: 'SHIPMENT' | 'APPLICATION' | null; referenceId: string | null;
   read: boolean; readAt: string | null; createdAt: string;
