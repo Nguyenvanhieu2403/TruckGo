@@ -29,15 +29,22 @@ describe('ApplicantsPanelComponent', () => {
     return { fixture, el, button, toasts };
   }
 
-  it('shows real driver data only, without a rating or avatar', () => {
+  it('shows real driver data and rating, without an avatar', () => {
     const { el } = render([applicant(), applicant({ id: 'app-2', status: 'REJECTED', responseReason: 'Cần xe lớn hơn' })]);
     expect(el.querySelectorAll('[data-testid=applicant]').length).toBe(2);
     expect(el.textContent).toContain('Trần Văn Tài');
     expect(el.textContent).toContain('3 chuyến đã hoàn thành');
     expect(el.textContent).toContain('51C-123.45');
-    expect(el.textContent).not.toMatch(/sao|★|đánh giá/i);
+    expect(el.textContent).toContain('★ 4.5/5 (2)');
     expect(el.querySelector('img')).toBeNull();
     expect(el.textContent).toContain('Cần xe lớn hơn');
+  });
+
+  it('says when a driver has not been rated yet', () => {
+    const base = applicant();
+    const { el } = render([applicant({ driver: { ...base.driver!, averageRating: null, ratingCount: 0 } })]);
+    expect(el.textContent).toContain('Chưa có đánh giá');
+    expect(el.textContent).not.toContain('★');
   });
 
   it('chooses a driver after confirmation', () => {

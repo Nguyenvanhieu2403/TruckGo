@@ -54,3 +54,10 @@ table.table{width:100%;border-collapse:collapse;font-size:13px}.table th{text-al
 .skeleton-row{height:44px;margin:8px 0;border-radius:4px;background:linear-gradient(90deg,#eef1ea,#f7f8f4,#eef1ea);background-size:200% 100%;animation:tg-shimmer 1.2s infinite}
 @keyframes tg-shimmer{to{background-position:-200% 0}}
 @media (prefers-reduced-motion: reduce){.skeleton-row{animation:none}}
+/* Ratings (driver stars) */
+.rating-badge{display:inline-block;font-weight:700;color:var(--tg-warn)}
+.stars{display:inline-flex;gap:4px}
+.stars button{font-size:26px;line-height:1;background:none;border:0;padding:2px;cursor:pointer;color:#cfd7c8}
+.stars button.on{color:#d39b1c}
+.stars button:focus-visible{outline:2px solid var(--tg-dark);outline-offset:2px;border-radius:3px}
+.stars-static{color:#d39b1c;letter-spacing:1px}

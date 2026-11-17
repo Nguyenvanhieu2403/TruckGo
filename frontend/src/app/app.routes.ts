@@ -39,6 +39,7 @@ export const routes: Routes = [
           { path: 'marketplace/:shipmentId', loadComponent: () => import('./features/marketplace/driver-marketplace-detail.component').then(m => m.DriverMarketplaceDetailComponent) },
           { path: 'applications', loadComponent: () => import('./features/marketplace/driver-applications.component').then(m => m.DriverApplicationsComponent) },
           { path: 'applications/:applicationId', loadComponent: () => import('./features/marketplace/driver-application-detail.component').then(m => m.DriverApplicationDetailComponent) },
+          { path: 'ratings', loadComponent: () => import('./features/ratings/driver-ratings.component').then(m => m.DriverRatingsComponent) },
           { path: 'verification', loadComponent: () => import('./features/driver/driver-verification.component').then(m => m.DriverVerificationComponent) },
           { path: 'profile', loadComponent: () => import('./features/driver/driver-profile.component').then(m => m.DriverProfileComponent) },
           { path: 'vehicles', loadComponent: () => import('./features/driver/driver-vehicles.component').then(m => m.DriverVehiclesComponent) },

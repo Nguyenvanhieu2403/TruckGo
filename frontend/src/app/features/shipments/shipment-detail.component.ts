@@ -12,11 +12,12 @@ import { formatVnd } from '../../shared/money';
 import { CancelDialogComponent } from './cancel-dialog.component';
 import { SHIPMENT_STATUS_LABELS, formatKg, formatM3 } from './shipment-labels';
 import { ShipmentStatusBadgeComponent } from './shipment-status-badge.component';
+import { RatingPanelComponent } from '../ratings/rating-panel.component';
 
 @Component({
   selector: 'app-shipment-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent],
   template: `
   <main class="container">
     <a [routerLink]="admin() ? '/admin/shipments' : '/customer/shipments'" class="kicker">← Danh sách đơn</a>
@@ -79,6 +80,7 @@ import { ShipmentStatusBadgeComponent } from './shipment-status-badge.component'
             <app-applicants-panel [shipmentId]="s.id" [canChoose]="s.status === 'PUBLISHED' && !s.assignment" [vehicleCount]="s.vehicle.vehicleCount"
               [assignedCount]="s.assignments?.length ?? 0" [refresh]="refreshes()" (changed)="reload()" />
           }
+          @if (!admin() && s.status === 'COMPLETED') { <app-rating-panel [shipmentId]="s.id" /> }
           <app-quote-panel [shipmentId]="s.id" [owner]="!admin()" [shipmentOpen]="s.status === 'DRAFT' || s.status === 'PUBLISHED'" (changed)="reload()" />
           <section class="card"><h2>Tổng quan</h2>
             <dl class="dl compact">

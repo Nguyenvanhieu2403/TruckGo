@@ -134,6 +134,7 @@ export class NotificationBellComponent implements OnInit {
     if (n.referenceType === 'SHIPMENT' && role === 'CUSTOMER')
       return n.type.startsWith('APPLICATION') || n.type.startsWith('SHIPMENT_') || n.type === 'ASSIGNMENT_RELEASED'
         ? ['/customer/shipments', n.referenceId] : ['/customer/shipments', n.referenceId, 'tracking'];
+    if (n.type === 'DRIVER_RATED' && role === 'DRIVER') return ['/driver/ratings'];
     // A driver removed from an order no longer has its trip.
     if (n.referenceType === 'SHIPMENT' && role === 'DRIVER') return n.type === 'ASSIGNMENT_RELEASED' ? ['/driver/applications'] : ['/driver/trips', n.referenceId];
     if (n.referenceType === 'SHIPMENT' && role === 'ADMIN') return ['/admin/shipments', n.referenceId];

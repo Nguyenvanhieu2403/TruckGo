@@ -37,7 +37,7 @@ export function marketDetail(overrides: Partial<MarketplaceShipmentDetail> = {})
 
 export function applicant(overrides: Partial<Applicant> = {}): Applicant {
   return {
-    id: 'app-1', status: 'PENDING', driver: { driverId: 'd-1', fullName: 'Trần Văn Tài', licenseClass: 'C', completedTrips: 3, phone: null },
+    id: 'app-1', status: 'PENDING', driver: { driverId: 'd-1', fullName: 'Trần Văn Tài', licenseClass: 'C', completedTrips: 3, phone: null, averageRating: 4.5, ratingCount: 2 },
     vehicle: { id: 'v-1', plateNumber: '51C-123.45', vehicleType: 'SMALL_TRUCK', bodyTypeCode: 'CLOSED_BOX', maxPayloadKg: 1500, lengthCm: 420, widthCm: 180, heightCm: 190 },
     driverMessage: 'Xe sẵn sàng', responseReason: null, appliedAt: '2026-11-01T02:00:00Z', respondedAt: null, vehicleEligible: true, vehicleIssues: [],
     ...overrides,
@@ -59,7 +59,7 @@ export function overview(overrides: Partial<AssignmentOverview> = {}): Assignmen
   return {
     shipmentId: 'sh-1', shipmentCode: 'TG261101-ABCDEF', status: 'PUBLISHED', vehicleCount: 2, assignedCount: 1, remaining: 1, canChange: true, changeBlockedReason: null,
     assignments: [{ id: 'as-1', slotNo: 1, status: 'ACTIVE', lead: false, applicationId: 'app-0', busyFrom: '2026-12-01T01:00:00Z', busyUntil: '2026-12-01T10:00:00Z',
-      driver: { driverId: 'd-0', fullName: 'Lê Văn Chính', licenseClass: 'C', completedTrips: 5, phone: '0912345678' },
+      driver: { driverId: 'd-0', fullName: 'Lê Văn Chính', licenseClass: 'C', completedTrips: 5, phone: '0912345678', averageRating: null, ratingCount: 0 },
       vehicle: { id: 'v-0', plateNumber: '29C-111.11', vehicleType: 'SMALL_TRUCK', bodyTypeCode: 'CLOSED_BOX', maxPayloadKg: 1500, lengthCm: 420, widthCm: 180, heightCm: 190 },
       assignedAt: '2026-11-01T03:00:00Z', releasedAt: null, releaseReason: null, finishedAt: null }],
     history: [{ id: 'h-1', shipmentId: 'sh-1', shipmentCode: 'TG261101-ABCDEF', action: 'ASSIGNED', newDriverId: 'd-0', newDriverName: 'Lê Văn Chính', previousDriverId: null,

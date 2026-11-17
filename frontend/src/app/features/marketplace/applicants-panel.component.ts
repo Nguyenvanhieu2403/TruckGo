@@ -25,7 +25,8 @@ type Pending = { kind: 'accept' | 'reject'; applicant: Applicant };
       @for (a of applicants(); track a.id) {
         <article class="applicant" [class.closed]="a.status !== 'PENDING' && a.status !== 'ACCEPTED'" data-testid="applicant">
           <div class="row"><strong>{{ a.driver?.fullName || 'Tài xế' }}</strong><span [class]="badge(a.status)">{{ labels[a.status] }}</span></div>
-          <div class="meta">Bằng lái hạng {{ a.driver?.licenseClass || '—' }} · {{ a.driver?.completedTrips ?? 0 }} chuyến đã hoàn thành trên TruckGo</div>
+          <div class="meta">Bằng lái hạng {{ a.driver?.licenseClass || '—' }} · {{ a.driver?.completedTrips ?? 0 }} chuyến đã hoàn thành trên TruckGo
+            · @if (a.driver?.averageRating != null) { <span class="rating-badge" [attr.aria-label]="'Đánh giá ' + a.driver!.averageRating + ' trên 5'">★ {{ a.driver!.averageRating }}/5 ({{ a.driver!.ratingCount }})</span> } @else { <span class="muted">Chưa có đánh giá</span> }</div>
           @if (a.vehicle; as v) { <div class="meta">Xe {{ v.plateNumber }} · {{ vehicleLabels[v.vehicleType] }} · {{ bodyLabel(v.bodyTypeCode) }} · {{ v.maxPayloadKg | number }} kg · thùng {{ v.lengthCm }}×{{ v.widthCm }}×{{ v.heightCm }} cm</div> }
           @if (a.driverMessage) { <p class="message">“{{ a.driverMessage }}”</p> }
           @if (a.driver?.phone) { <div class="meta">Điện thoại: <a [href]="'tel:' + a.driver?.phone">{{ a.driver?.phone }}</a></div> }

@@ -48,7 +48,11 @@ export interface DriverApplication {
   appliedAt: string; respondedAt: string | null; withdrawable: boolean; stops: StopView[];
 }
 /** No avatar or rating exists yet; completedTrips is counted from real orders. */
-export interface DriverBrief { driverId: string; fullName: string | null; licenseClass: string | null; completedTrips: number; phone: string | null; }
+export interface DriverBrief {
+  driverId: string; fullName: string | null; licenseClass: string | null; completedTrips: number; phone: string | null;
+  /** Null until the driver has been rated; one decimal. */
+  averageRating: number | null; ratingCount: number;
+}
 export interface Applicant {
   id: string; status: ApplicationStatus; driver: DriverBrief | null; vehicle: VehicleBrief | null; driverMessage: string | null; responseReason: string | null;
   appliedAt: string; respondedAt: string | null; vehicleEligible: boolean; vehicleIssues: string[];
