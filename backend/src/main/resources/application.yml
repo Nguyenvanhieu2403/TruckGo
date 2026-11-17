@@ -226,6 +226,19 @@ app:
     license-number-pattern: ${DRIVER_LICENSE_NUMBER_PATTERN:^[0-9]{12}$}
     # Classes allowed to drive trucks (Luật TTATGT 2024 + legacy B2/FC still in circulation).
     allowed-license-classes: ${DRIVER_ALLOWED_LICENSE_CLASSES:B,B2,C1,C,CE,D,FC}
+  finance:
+    # Platform commission on every paid order (0-1), snapshotted on the payment.
+    commission-rate: ${COMMISSION_RATE:0.10}
+    payout-minimum: ${PAYOUT_MINIMUM:50000}
+    # Account customers transfer to; leave the number empty to hide bank transfer details.
+    bank-name: ${PLATFORM_BANK_NAME:}
+    bank-account-number: ${PLATFORM_BANK_ACCOUNT_NUMBER:}
+    bank-account-holder: ${PLATFORM_BANK_ACCOUNT_HOLDER:}
+    transfer-prefix: ${PLATFORM_TRANSFER_PREFIX:TRUCKGO}
+  chat:
+    # Messages stay writable this long after an order is completed.
+    open-after-completion: ${CHAT_OPEN_AFTER_COMPLETION:7d}
+    max-messages-per-minute: ${CHAT_MAX_MESSAGES_PER_MINUTE:20}
   rating:
     # Customers can rate the drivers of a completed order for this long after completion.
     window: ${RATING_WINDOW:30d}

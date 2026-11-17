@@ -146,7 +146,8 @@ public class Shipment {
     public void markPickedUp(Instant at) { transitionTo(ShipmentStatus.PICKED_UP); pickedUpAt = at; }
     public void markInTransit(Instant at) { transitionTo(ShipmentStatus.IN_TRANSIT); inTransitAt = at; }
     public void markDelivered(Instant at) { transitionTo(ShipmentStatus.DELIVERED); deliveredAt = at; }
-    public void markCompleted(Instant at) { transitionTo(ShipmentStatus.COMPLETED); completedAt = at; }
+    /** The agreed price becomes the final price when the customer confirms receipt. */
+    public void markCompleted(Instant at) { transitionTo(ShipmentStatus.COMPLETED); completedAt = at; finalPrice = estimatedPrice; }
 
     public void markDeleted(Instant at) {
         if (status != ShipmentStatus.DRAFT) throw new ConflictException("Chỉ có thể xóa đơn nháp");

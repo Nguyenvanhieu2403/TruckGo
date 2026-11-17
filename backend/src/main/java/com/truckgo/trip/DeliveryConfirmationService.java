@@ -15,6 +15,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import com.truckgo.shipment.ShipmentCompletedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +37,7 @@ import java.util.UUID;
 public class DeliveryConfirmationService {
     private static final Logger log = LoggerFactory.getLogger(DeliveryConfirmationService.class);
 
+    private final ApplicationEventPublisher publisher;
     private final DeliveryConfirmationRepository confirmations;
     private final ShipmentRepository shipments;
     private final ShipmentStatusHistoryRepository statusHistory;
@@ -49,7 +52,9 @@ public class DeliveryConfirmationService {
 
     public DeliveryConfirmationService(DeliveryConfirmationRepository confirmations, ShipmentRepository shipments, ShipmentStatusHistoryRepository statusHistory,
                                        DriverProfileRepository drivers, OtpCodec codec, OtpSender sender, NotificationService notifications,
-                                       TrackingService tracking, TripEventHub events, TripProperties properties, Clock clock) {
+                                       TrackingService tracking, TripEventHub events, TripProperties properties, Clock clock,
+                                       ApplicationEventPublisher publisher) {
+        this.publisher = publisher;
         this.confirmations = confirmations;
         this.shipments = shipments;
         this.statusHistory = statusHistory;
@@ -126,6 +131,7 @@ public class DeliveryConfirmationService {
         sender.revoke(shipmentId);
         drivers.findById(shipment.getAssignedDriverId()).ifPresent(d -> notifications.notify(d.getUserId(), NotificationType.DELIVERY_CONFIRMED,
                 "Đơn " + shipment.getShipmentCode() + " đã hoàn thành", "Khách hàng đã xác nhận nhận hàng đơn " + shipment.getShipmentCode() + ".", "SHIPMENT", shipmentId));
+        publisher.publishEvent(new ShipmentCompletedEvent(shipmentId));
         events.publishStatus(shipment);
         log.info("Delivery confirmed shipment={}", shipmentId);
     }
