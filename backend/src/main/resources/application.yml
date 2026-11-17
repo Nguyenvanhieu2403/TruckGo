@@ -72,6 +72,12 @@ app:
       cookie-path: /api/v1/auth
       cookie-secure: ${REFRESH_COOKIE_SECURE:true}
       cookie-same-site: ${REFRESH_COOKIE_SAMESITE:Strict}
+    session-cleanup:
+      enabled: ${SESSION_CLEANUP_ENABLED:true}
+      # Refresh sessions are deleted this long after they expire (rotated/revoked ones are kept until expiry).
+      retention: ${SESSION_CLEANUP_RETENTION:30d}
+      interval: ${SESSION_CLEANUP_INTERVAL:6h}
+      batch-size: ${SESSION_CLEANUP_BATCH_SIZE:500}
     login-rate-limit:
       enabled: ${LOGIN_RATE_LIMIT_ENABLED:true}
       max-failures-per-identifier: ${LOGIN_MAX_FAILURES:5}
@@ -220,6 +226,9 @@ app:
     license-number-pattern: ${DRIVER_LICENSE_NUMBER_PATTERN:^[0-9]{12}$}
     # Classes allowed to drive trucks (Luật TTATGT 2024 + legacy B2/FC still in circulation).
     allowed-license-classes: ${DRIVER_ALLOWED_LICENSE_CLASSES:B,B2,C1,C,CE,D,FC}
+  rating:
+    # Customers can rate the drivers of a completed order for this long after completion.
+    window: ${RATING_WINDOW:30d}
 logging:
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} [requestId=%X{requestId:-}] - %msg%n%ex"

@@ -10,6 +10,8 @@ import com.truckgo.marketplace.dto.MarketplaceDtos.VehicleBrief;
 import com.truckgo.pricing.quote.QuoteStatus;
 import com.truckgo.pricing.quote.ShipmentQuote;
 import com.truckgo.pricing.quote.ShipmentQuoteRepository;
+import com.truckgo.rating.DriverRatingRepository;
+import com.truckgo.rating.RatingSummary;
 import com.truckgo.shipment.Shipment;
 import com.truckgo.shipment.ShipmentRepository;
 import com.truckgo.shipment.ShipmentStop;
@@ -39,10 +41,12 @@ class MarketplaceViews {
     private final UserRepository users;
     private final ShipmentQuoteRepository quotes;
     private final JdbcTemplate jdbc;
+    private final DriverRatingRepository ratings;
 
     MarketplaceViews(ShipmentRepository shipments, VehicleRepository vehicles, DriverProfileRepository drivers, UserRepository users, ShipmentQuoteRepository quotes,
-                     JdbcTemplate jdbc) {
+                     JdbcTemplate jdbc, DriverRatingRepository ratings) {
         this.jdbc = jdbc;
+        this.ratings = ratings;
         this.shipments = shipments;
         this.vehicles = vehicles;
         this.drivers = drivers;
@@ -75,9 +79,14 @@ class MarketplaceViews {
         return n == null ? 0 : n;
     }
 
+    RatingSummary rating(UUID driverId) {
+        return ratings.summaries(List.of(driverId)).stream().findFirst().orElse(RatingSummary.empty(driverId));
+    }
+
     DriverBrief driver(DriverProfile profile, User user, boolean revealPhone) {
+        RatingSummary rating = rating(profile.getId());
         return new DriverBrief(profile.getId(), user == null ? null : user.getFullName(), profile.getLicenseClass(), completedTrips(profile.getId()),
-                revealPhone && user != null ? user.getPhone() : null);
+                revealPhone && user != null ? user.getPhone() : null, rating.average(), rating.count());
     }
 
     static VehicleBrief vehicle(Vehicle v) {

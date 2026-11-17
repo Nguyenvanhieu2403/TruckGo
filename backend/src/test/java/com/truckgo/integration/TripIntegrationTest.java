@@ -422,4 +422,70 @@ class TripIntegrationTest extends IntegrationTestSupport {
         assertThat(content).contains("event:status").contains("event:location").contains("21.0285");
         assertThat(content).doesNotContain(unrelated.id());
     }
+
+    // ------------------------------------------------------------------ ratings
+
+    Trip completed() throws Exception {
+        Trip trip = delivered(1);
+        send(post("/api/v1/customer/shipments/" + trip.id() + "/confirm-delivery"), trip.customer(), Map.of("otp", latestOtp(trip.customer())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("COMPLETED"));
+        return trip;
+    }
+
+    @Test void customerRatesTheDriverOnceAfterCompletion() throws Exception {
+        Trip trip = delivered(1);
+        String ratings = "/api/v1/customer/shipments/" + trip.id() + "/ratings";
+        String driverId = trip.driver().profileId();
+
+        send(post(ratings), trip.customer(), Map.of("driverId", driverId, "stars", 5))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("SHIPMENT_NOT_COMPLETED"));
+        assertThat(data(send(get(ratings), trip.customer(), null)).get("closedReason").asText()).isEqualTo("SHIPMENT_NOT_COMPLETED");
+
+        send(post("/api/v1/customer/shipments/" + trip.id() + "/confirm-delivery"), trip.customer(), Map.of("otp", latestOtp(trip.customer())))
+                .andExpect(status().isOk());
+        JsonNode open = data(send(get(ratings), trip.customer(), null).andExpect(status().isOk()));
+        assertThat(open.get("closedReason").isNull()).isTrue();
+        assertThat(open.get("drivers")).hasSize(1);
+        assertThat(open.at("/drivers/0/driverId").asText()).isEqualTo(driverId);
+        assertThat(open.at("/drivers/0/canRate").asBoolean()).isTrue();
+        assertThat(open.at("/drivers/0/rating").isNull()).isTrue();
+
+        send(post(ratings), trip.customer(), Map.of("driverId", driverId, "stars", 6)).andExpect(status().isBadRequest());
+        send(post(ratings), trip.customer(), Map.of("driverId", java.util.UUID.randomUUID().toString(), "stars", 4))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.data.code").value("DRIVER_NOT_ON_SHIPMENT"));
+        send(post(ratings), customer(), Map.of("driverId", driverId, "stars", 4)).andExpect(status().isNotFound());
+        send(post(ratings), trip.driver().session(), Map.of("driverId", driverId, "stars", 5)).andExpect(status().isForbidden());
+
+        send(post(ratings), trip.customer(), Map.of("driverId", driverId, "stars", 4, "comment", "  Giao đúng giờ, cẩn thận  "))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.stars").value(4))
+                .andExpect(jsonPath("$.data.comment").value("Giao đúng giờ, cẩn thận"));
+        send(post(ratings), trip.customer(), Map.of("driverId", driverId, "stars", 1))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("ALREADY_RATED"));
+
+        JsonNode rated = data(send(get(ratings), trip.customer(), null));
+        assertThat(rated.at("/drivers/0/canRate").asBoolean()).isFalse();
+        assertThat(rated.at("/drivers/0/rating/stars").asInt()).isEqualTo(4);
+
+        JsonNode received = data(send(get("/api/v1/drivers/me/ratings"), trip.driver().session(), null).andExpect(status().isOk()));
+        assertThat(received.get("count").asLong()).isEqualTo(1);
+        assertThat(received.get("average").asDouble()).isEqualTo(4.0);
+        assertThat(received.at("/items/0/shipmentCode").asText()).isNotBlank();
+        assertThat(received.toString()).doesNotContain(trip.customer().user().get("id").asText());
+        assertThat(data(send(get("/api/v1/notifications?size=50"), trip.driver().session(), null)).get("items").findValuesAsText("type")).contains("DRIVER_RATED");
+
+        JsonNode applicants = data(send(get("/api/v1/customer/shipments/" + trip.id() + "/applications"), trip.customer(), null).andExpect(status().isOk()));
+        assertThat(applicants.get(0).at("/driver/ratingCount").asLong()).isEqualTo(1);
+        assertThat(applicants.get(0).at("/driver/averageRating").asDouble()).isEqualTo(4.0);
+    }
+
+    @Test void ratingClosesAfterTheWindow() throws Exception {
+        Trip trip = completed();
+        jdbc.update("update shipments set completed_at = now() - interval '31 days' where id = ?::uuid", trip.id());
+        String ratings = "/api/v1/customer/shipments/" + trip.id() + "/ratings";
+        JsonNode closed = data(send(get(ratings), trip.customer(), null));
+        assertThat(closed.get("closedReason").asText()).isEqualTo("RATING_WINDOW_CLOSED");
+        assertThat(closed.at("/drivers/0/canRate").asBoolean()).isFalse();
+        send(post(ratings), trip.customer(), Map.of("driverId", trip.driver().profileId(), "stars", 5))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("RATING_WINDOW_CLOSED"));
+    }
 }
