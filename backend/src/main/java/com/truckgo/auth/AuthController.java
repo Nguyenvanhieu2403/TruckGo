@@ -34,13 +34,13 @@ public class AuthController {
     @PostMapping("/register/customer")
     @Operation(summary = "Đăng ký khách hàng", description = "Vai trò CUSTOMER do máy chủ gán; trường role trong request bị bỏ qua.")
     public ResponseEntity<ApiResponse<RegistrationResponse>> registerCustomer(@Valid @RequestBody RegisterCustomerRequest body, HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Registration successful", auth.registerCustomer(body), request.getRequestURI()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Registration successful", auth.registerCustomer(body, request.getRemoteAddr()), request.getRequestURI()));
     }
 
     @PostMapping("/register/driver")
     @Operation(summary = "Đăng ký tài xế", description = "Tạo tài khoản DRIVER và hồ sơ tài xế ở trạng thái NOT_SUBMITTED.")
     public ResponseEntity<ApiResponse<RegistrationResponse>> registerDriver(@Valid @RequestBody RegisterDriverRequest body, HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Registration successful", auth.registerDriver(body), request.getRequestURI()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Registration successful", auth.registerDriver(body, request.getRemoteAddr()), request.getRequestURI()));
     }
 
     @PostMapping("/login")

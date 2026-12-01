@@ -25,7 +25,8 @@ import java.util.List;
 public class SecurityConfig {
     private static final String[] PUBLIC_AUTH = {
             "/api/v1/auth/register/customer", "/api/v1/auth/register/driver", "/api/v1/auth/login",
-            "/api/v1/auth/refresh", "/api/v1/auth/logout"
+            "/api/v1/auth/refresh", "/api/v1/auth/logout",
+            "/api/v1/auth/verification/send", "/api/v1/auth/verification/confirm", "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset"
     };
 
     /**
@@ -46,7 +47,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/health", "/api/v1/auth/options").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         // Disabled entirely in the prod profile (springdoc.*.enabled=false).
                         .requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()

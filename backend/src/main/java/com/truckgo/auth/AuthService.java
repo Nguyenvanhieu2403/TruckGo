@@ -1,13 +1,18 @@
 package com.truckgo.auth;
 
+import com.truckgo.account.AccountProperties;
+import com.truckgo.account.SessionService;
+import com.truckgo.account.VerificationService;
 import com.truckgo.auth.dto.AccountRegistration;
 import com.truckgo.auth.dto.LoginRequest;
 import com.truckgo.auth.dto.RegisterCustomerRequest;
 import com.truckgo.auth.dto.RegisterDriverRequest;
 import com.truckgo.auth.dto.RegistrationResponse;
+import com.truckgo.common.exception.BusinessRuleException;
 import com.truckgo.common.exception.FieldErrorException;
 import com.truckgo.common.exception.ForbiddenException;
 import com.truckgo.common.exception.UnauthorizedException;
+import com.truckgo.common.ratelimit.RateLimiter;
 import com.truckgo.driver.DriverLicenseValidator;
 import com.truckgo.driver.DriverProfile;
 import com.truckgo.driver.DriverProfileRepository;
@@ -20,10 +25,13 @@ import com.truckgo.user.UserStatus;
 import com.truckgo.user.dto.UserResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
@@ -32,12 +40,6 @@ import java.util.Optional;
 public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     static final String INVALID_CREDENTIALS = "Thông tin đăng nhập không chính xác";
-    /**
-     * New accounts are ACTIVE with unverified contacts because no OTP/e-mail verification channel exists yet.
-     * When that flow ships, switch this to PENDING_VERIFICATION.
-     */
-    static final UserStatus INITIAL_STATUS = UserStatus.ACTIVE;
-
     private final UserRepository users;
     private final DriverProfileRepository driverProfiles;
     private final DriverLicenseValidator licenseValidator;
@@ -45,11 +47,17 @@ public class AuthService {
     private final RefreshTokenService refreshTokens;
     private final JwtTokenService jwt;
     private final LoginAttemptService loginAttempts;
+    private final AccountProperties account;
+    private final VerificationService verification;
+    private final SessionService deviceSessions;
+    private final RateLimiter limiter;
     /** Compared against when the identifier is unknown so response time does not reveal whether an account exists. */
     private final String dummyHash;
 
+    @Autowired
     public AuthService(UserRepository users, DriverProfileRepository driverProfiles, DriverLicenseValidator licenseValidator, PasswordEncoder passwordEncoder,
-                       RefreshTokenService refreshTokens, JwtTokenService jwt, LoginAttemptService loginAttempts) {
+                       RefreshTokenService refreshTokens, JwtTokenService jwt, LoginAttemptService loginAttempts, AccountProperties account,
+                       VerificationService verification, SessionService deviceSessions, RateLimiter limiter) {
         this.users = users;
         this.driverProfiles = driverProfiles;
         this.licenseValidator = licenseValidator;
@@ -57,28 +65,59 @@ public class AuthService {
         this.refreshTokens = refreshTokens;
         this.jwt = jwt;
         this.loginAttempts = loginAttempts;
+        this.account = account;
+        this.verification = verification;
+        this.deviceSessions = deviceSessions;
+        this.limiter = limiter;
         this.dummyHash = passwordEncoder.encode("timing-equaliser-" + System.nanoTime());
     }
+
+    /** Without account settings (unit tests): verification off, no session limit, no registration limit. */
+    public AuthService(UserRepository users, DriverProfileRepository driverProfiles, DriverLicenseValidator licenseValidator, PasswordEncoder passwordEncoder,
+                       RefreshTokenService refreshTokens, JwtTokenService jwt, LoginAttemptService loginAttempts) {
+        this(users, driverProfiles, licenseValidator, passwordEncoder, refreshTokens, jwt, loginAttempts,
+                new AccountProperties(false, null, 0, null, 0, 0, null, 0, 0, 0), null, null, null);
+    }
+
+    /**
+     * New accounts are ACTIVE (contacts unverified) unless app.account.require-verification is on, in which case they
+     * are PENDING_VERIFICATION until an e-mail or phone code is confirmed.
+     */
+    UserStatus initialStatus() { return account.requireVerification() ? UserStatus.PENDING_VERIFICATION : UserStatus.ACTIVE; }
 
     public record LoginResult(User user, JwtTokenService.AccessToken accessToken, String refreshToken) { }
 
     @Transactional
-    public RegistrationResponse registerCustomer(RegisterCustomerRequest request) {
+    public RegistrationResponse registerCustomer(RegisterCustomerRequest request) { return registerCustomer(request, null); }
+
+    @Transactional
+    public RegistrationResponse registerCustomer(RegisterCustomerRequest request, String clientIp) {
+        throttleRegistration(clientIp);
+        Optional<RegistrationResponse> hidden = hideDuplicate(request);
+        if (hidden.isPresent()) return hidden.get();
         User user = createUser(request, UserRole.CUSTOMER);
         log.info("Customer registered userId={}", user.getId());
-        return new RegistrationResponse(UserResponse.from(user), null);
+        afterRegistration(user);
+        return new RegistrationResponse(UserResponse.from(user), null, account.requireVerification());
     }
 
     /** User and driver profile are created in one transaction: if the profile fails, the account is rolled back too. */
     @Transactional
-    public RegistrationResponse registerDriver(RegisterDriverRequest request) {
+    public RegistrationResponse registerDriver(RegisterDriverRequest request) { return registerDriver(request, null); }
+
+    @Transactional
+    public RegistrationResponse registerDriver(RegisterDriverRequest request, String clientIp) {
+        throttleRegistration(clientIp);
         DriverLicenseValidator.License license = licenseValidator.normalize(request.licenseNumber(), request.licenseClass());
         if (driverProfiles.existsByLicenseNumber(license.number()))
             throw FieldErrorException.conflict("licenseNumber", "Số giấy phép lái xe đã được đăng ký");
+        Optional<RegistrationResponse> hidden = hideDuplicate(request);
+        if (hidden.isPresent()) return hidden.get();
         User user = createUser(request, UserRole.DRIVER);
         DriverProfile profile = driverProfiles.saveAndFlush(new DriverProfile(user.getId(), license.number(), license.licenseClass()));
         log.info("Driver registered userId={} driverProfileId={}", user.getId(), profile.getId());
-        return new RegistrationResponse(UserResponse.from(user), profile.getVerificationStatus());
+        afterRegistration(user);
+        return new RegistrationResponse(UserResponse.from(user), profile.getVerificationStatus(), account.requireVerification());
     }
 
     @Transactional
@@ -102,12 +141,14 @@ public class AuthService {
         // Status is only disclosed once the password has been proven.
         if (!user.isActive()) {
             log.info("Login rejected for inactive account userId={} status={}", user.getId(), user.getStatus());
-            throw new ForbiddenException(user.getStatus() == UserStatus.PENDING_VERIFICATION
-                    ? "Tài khoản chưa được xác minh" : "Tài khoản đã bị khóa hoặc tạm ngưng");
+            if (user.getStatus() == UserStatus.PENDING_VERIFICATION)
+                throw new BusinessRuleException(HttpStatus.FORBIDDEN, "ACCOUNT_NOT_VERIFIED", "Tài khoản chưa được xác minh. Vui lòng nhập mã đã gửi tới email/số điện thoại của bạn.");
+            throw new ForbiddenException("Tài khoản đã bị khóa hoặc tạm ngưng");
         }
         loginAttempts.recordSuccess(throttleKey);
         user.setLastLoginAt(Instant.now());
         RefreshTokenService.IssuedToken refresh = refreshTokens.startSession(user, userAgent);
+        if (deviceSessions != null) deviceSessions.enforceLimit(user.getId(), refresh.familyId());
         log.info("Login succeeded userId={}", user.getId());
         return new LoginResult(user, jwt.issue(user, refresh.familyId()), refresh.rawToken());
     }
@@ -120,12 +161,39 @@ public class AuthService {
 
     public void logout(String rawRefreshToken) { refreshTokens.revoke(rawRefreshToken); }
 
+    private void throttleRegistration(String clientIp) {
+        if (limiter != null && clientIp != null)
+            limiter.hit("register-ip:" + clientIp, account.registerPerIpPerHour(), Duration.ofHours(1), "Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau.");
+    }
+
+    private void afterRegistration(User user) {
+        if (account.requireVerification() && verification != null) verification.sendInitialVerification(user);
+    }
+
+    /**
+     * With verification required, an already-registered e-mail/phone gets the same response as a new one (the owner
+     * is told by message instead), so registration cannot be used to discover accounts. Without it the old 409 stays,
+     * rate-limited per IP.
+     */
+    private Optional<RegistrationResponse> hideDuplicate(AccountRegistration request) {
+        if (!account.requireVerification() || verification == null) return Optional.empty();
+        String email = normalizeField("email", () -> ContactNormalizer.email(request.email()));
+        String phone = normalizeField("phone", () -> ContactNormalizer.phone(request.phone()));
+        boolean emailTaken = email != null && users.existsByEmail(email);
+        boolean phoneTaken = phone != null && users.existsByPhone(phone);
+        if (!emailTaken && !phoneTaken) return Optional.empty();
+        if (emailTaken) verification.notifyDuplicateRegistration(new VerificationService.Contact(email, com.truckgo.messaging.OutboundMessage.Channel.EMAIL));
+        if (phoneTaken) verification.notifyDuplicateRegistration(new VerificationService.Contact(phone, com.truckgo.messaging.OutboundMessage.Channel.SMS));
+        log.info("Registration with an existing contact hidden behind the verification step");
+        return Optional.of(new RegistrationResponse(null, null, true));
+    }
+
     private User createUser(AccountRegistration request, UserRole role) {
         String email = normalizeField("email", () -> ContactNormalizer.email(request.email()));
         String phone = normalizeField("phone", () -> ContactNormalizer.phone(request.phone()));
         if (email != null && users.existsByEmail(email)) throw FieldErrorException.conflict("email", "Email đã được sử dụng");
         if (phone != null && users.existsByPhone(phone)) throw FieldErrorException.conflict("phone", "Số điện thoại đã được sử dụng");
-        User user = new User(request.fullName().trim(), email, phone, passwordEncoder.encode(request.password()), role, INITIAL_STATUS);
+        User user = new User(request.fullName().trim(), email, phone, passwordEncoder.encode(request.password()), role, initialStatus());
         return users.saveAndFlush(user);
     }
 

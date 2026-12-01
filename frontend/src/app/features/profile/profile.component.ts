@@ -1,7 +1,8 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserApi } from '../../core/api/account.api';
+import { AccountRecoveryApi, DeviceSession, SessionApi, describeUserAgent } from '../../core/api/account-recovery.api';
 import { toApiError } from '../../core/api.service';
 import { User } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
@@ -13,7 +14,7 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [ReactiveFormsModule, DatePipe],
+  imports: [ReactiveFormsModule, DatePipe, NgTemplateOutlet],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Tài khoản</div><h1>Hồ sơ cá nhân</h1></div></div>
@@ -24,10 +25,24 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
         <dl class="dl">
           <dt>Vai trò</dt><dd>{{ roleLabel[u.role] }}</dd>
           <dt>Trạng thái</dt><dd>{{ statusLabel[u.status] }}</dd>
-          <dt>Email</dt><dd>{{ u.email || '—' }} @if (u.email) { <span class="muted">({{ u.emailVerified ? 'đã xác minh' : 'chưa xác minh' }})</span> }</dd>
-          <dt>Số điện thoại</dt><dd>{{ u.phone || '—' }} @if (u.phone) { <span class="muted">({{ u.phoneVerified ? 'đã xác minh' : 'chưa xác minh' }})</span> }</dd>
+          <dt>Email</dt><dd>{{ u.email || '—' }} @if (u.email) { <span class="muted">({{ u.emailVerified ? 'đã xác minh' : 'chưa xác minh' }})</span>
+            @if (!u.emailVerified) { <ng-container *ngTemplateOutlet="verifyTpl; context: { $implicit: u.email }" /> } }</dd>
+          <dt>Số điện thoại</dt><dd>{{ u.phone || '—' }} @if (u.phone) { <span class="muted">({{ u.phoneVerified ? 'đã xác minh' : 'chưa xác minh' }})</span>
+            @if (!u.phoneVerified) { <ng-container *ngTemplateOutlet="verifyTpl; context: { $implicit: u.phone }" /> } }</dd>
           <dt>Ngày tạo</dt><dd>{{ u.createdAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
         </dl>
+        @if (verifyMessage()) { <div class="alert" [class.alert-success]="verifyOk()" [class.alert-error]="!verifyOk()" role="status" style="margin-top:12px">{{ verifyMessage() }}</div> }
+        <ng-template #verifyTpl let-contact>
+          @if (verifying() === contact) {
+            <span class="inline-verify">
+              <input aria-label="Mã xác nhận" inputmode="numeric" maxlength="6" placeholder="Mã 6 số" #codeInput />
+              <button type="button" class="btn btn-primary" (click)="confirmCode(contact, codeInput.value)" [disabled]="verifyBusy()">Xác nhận</button>
+              <button type="button" class="btn-link" (click)="sendCode(contact)" [disabled]="verifyBusy()">Gửi lại</button>
+            </span>
+          } @else {
+            <button type="button" class="btn-link" (click)="sendCode(contact)" [disabled]="verifyBusy()">Xác minh</button>
+          }
+        </ng-template>
       </section>
       <section class="card">
         <h2>Cập nhật thông tin</h2>
@@ -73,11 +88,39 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
           <button class="btn btn-primary" type="submit" [disabled]="savingPassword()">{{ savingPassword() ? 'Đang đổi…' : 'Đổi mật khẩu' }}</button>
         </form>
       </section>
+      <section class="card">
+        <div class="actions-row" style="justify-content:space-between">
+          <h2>Thiết bị đang đăng nhập</h2>
+          @if (sessions().length > 1) { <button type="button" class="btn btn-ghost" (click)="revokeOthers()" [disabled]="sessionBusy()">Đăng xuất mọi thiết bị khác</button> }
+        </div>
+        @if (sessionMessage()) { <div class="alert alert-info" role="status">{{ sessionMessage() }}</div> }
+        <ul class="session-list">
+          @for (s of sessions(); track s.id) {
+            <li>
+              <div>
+                <strong>{{ describe(s.userAgent) }}</strong> @if (s.current) { <span class="badge">Thiết bị này</span> }
+                <div class="muted" style="font-size:12px">Đăng nhập {{ s.signedInAt | date: 'dd/MM/yyyy HH:mm' }} · Hoạt động gần nhất {{ s.lastActiveAt | date: 'dd/MM/yyyy HH:mm' }}</div>
+              </div>
+              @if (!s.current) { <button type="button" class="btn btn-ghost" (click)="revoke(s)" [disabled]="sessionBusy()">Đăng xuất</button> }
+            </li>
+          } @empty { <li class="muted">Không có phiên nào.</li> }
+        </ul>
+      </section>
     } @else if (!loadError()) { <p class="muted">Đang tải hồ sơ…</p> }
   </main>`,
 })
 export class ProfileComponent implements OnInit {
   private readonly api = inject(UserApi);
+  private readonly recovery = inject(AccountRecoveryApi);
+  private readonly sessionApi = inject(SessionApi);
+  protected readonly sessions = signal<DeviceSession[]>([]);
+  protected readonly sessionBusy = signal(false);
+  protected readonly sessionMessage = signal<string | null>(null);
+  protected readonly verifying = signal<string | null>(null);
+  protected readonly verifyBusy = signal(false);
+  protected readonly verifyMessage = signal<string | null>(null);
+  protected readonly verifyOk = signal(false);
+  protected readonly describe = describeUserAgent;
   private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder).nonNullable;
   protected readonly roleLabel = ROLE_LABEL;
@@ -104,6 +147,48 @@ export class ProfileComponent implements OnInit {
 
   ngOnInit(): void {
     this.api.me().subscribe({ next: user => this.setUser(user), error: (e: unknown) => this.loadError.set(toApiError(e).message) });
+    this.loadSessions();
+  }
+
+  loadSessions(): void {
+    this.sessionApi.list().subscribe({ next: list => this.sessions.set(list), error: () => this.sessions.set([]) });
+  }
+
+  revoke(session: DeviceSession): void {
+    this.sessionBusy.set(true);
+    this.sessionApi.revoke(session.id).subscribe({
+      next: () => { this.sessionMessage.set('Đã đăng xuất thiết bị.'); this.sessionBusy.set(false); this.loadSessions(); },
+      error: (e: unknown) => { this.sessionMessage.set(toApiError(e).message); this.sessionBusy.set(false); },
+    });
+  }
+
+  revokeOthers(): void {
+    this.sessionBusy.set(true);
+    this.sessionApi.revokeOthers().subscribe({
+      next: n => { this.sessionMessage.set(`Đã đăng xuất ${n} thiết bị khác.`); this.sessionBusy.set(false); this.loadSessions(); },
+      error: (e: unknown) => { this.sessionMessage.set(toApiError(e).message); this.sessionBusy.set(false); },
+    });
+  }
+
+  sendCode(contact: string): void {
+    this.verifyBusy.set(true);
+    this.verifyMessage.set(null);
+    this.recovery.sendVerification(contact).subscribe({
+      next: () => { this.verifying.set(contact); this.verifyOk.set(true); this.verifyMessage.set('Đã gửi mã xác nhận tới ' + contact + '.'); this.verifyBusy.set(false); },
+      error: (e: unknown) => { this.verifying.set(contact); this.verifyOk.set(false); this.verifyMessage.set(toApiError(e).message); this.verifyBusy.set(false); },
+    });
+  }
+
+  confirmCode(contact: string, code: string): void {
+    if (!/^\d{6}$/.test(code.trim())) { this.verifyOk.set(false); this.verifyMessage.set('Mã xác nhận gồm 6 chữ số'); return; }
+    this.verifyBusy.set(true);
+    this.recovery.confirmVerification(contact, code.trim()).subscribe({
+      next: () => {
+        this.verifying.set(null); this.verifyOk.set(true); this.verifyMessage.set('Đã xác minh ' + contact + '.'); this.verifyBusy.set(false);
+        this.api.me().subscribe(user => { this.setUser(user); this.auth.updateUser(user); });
+      },
+      error: (e: unknown) => { this.verifyOk.set(false); this.verifyMessage.set(toApiError(e).message); this.verifyBusy.set(false); },
+    });
   }
 
   perr(name: 'fullName' | 'email' | 'phone'): string | null {
