@@ -1,3 +1,4 @@
+import { AvatarComponent } from '../../shared/avatar.component';
 import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -19,7 +20,7 @@ const ACTIONS: Record<AdminAssignment['action'], string> = { ASSIGNED: 'Phân c�
 @Component({
   selector: 'app-assignments-panel',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [AvatarComponent, DatePipe, ReactiveFormsModule],
   template: `
   <section class="card" aria-labelledby="assignments-title" data-testid="assignments-panel">
     <div class="head"><h2 id="assignments-title">Phân công tài xế</h2>
@@ -36,7 +37,7 @@ const ACTIONS: Record<AdminAssignment['action'], string> = { ASSIGNED: 'Phân c�
       @if (!d.canChange && d.changeBlockedReason && active().length) { <p class="muted small">{{ d.changeBlockedReason }}</p> }
       @for (a of active(); track a.id) {
         <article class="slot" data-testid="assignment">
-          <div class="row"><strong>Xe {{ a.slotNo }} · {{ a.driver?.fullName || 'Tài xế' }}</strong>@if (a.lead) { <span class="badge">Chạy chuyến</span> }</div>
+          <div class="row"><app-avatar [userId]="a.driver?.userId" [version]="a.driver?.avatarVersion" [name]="a.driver?.fullName" [small]="true" /><strong>Xe {{ a.slotNo }} · {{ a.driver?.fullName || 'Tài xế' }}</strong>@if (a.lead) { <span class="badge">Chạy chuyến</span> }</div>
           <div class="meta">{{ a.vehicle?.plateNumber }}@if (a.driver?.phone; as phone) { · <a [href]="'tel:' + phone">{{ phone }}</a> }</div>
           @if (a.busyFrom) { <div class="meta muted">Bận từ {{ a.busyFrom | date: 'HH:mm dd/MM' }} đến {{ a.busyUntil | date: 'HH:mm dd/MM' }}</div> }
           @if (d.canChange) {

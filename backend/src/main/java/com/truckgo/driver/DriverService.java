@@ -21,6 +21,11 @@ public class DriverService {
         this.licenseValidator = licenseValidator;
     }
 
+    private com.truckgo.document.DocumentRequirements documentRequirements;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDocumentRequirements(com.truckgo.document.DocumentRequirements documentRequirements) { this.documentRequirements = documentRequirements; }
+
     @Transactional(readOnly = true)
     public DriverProfileResponse getMine(UUID userId) { return DriverProfileResponse.from(requireProfile(userId)); }
 
@@ -46,6 +51,7 @@ public class DriverService {
         }
         // Re-validate against the current business rules before it reaches an admin.
         licenseValidator.normalize(profile.getLicenseNumber(), profile.getLicenseClass());
+        if (documentRequirements != null) documentRequirements.requireDriverDocuments(profile.getId());
         profile.markSubmitted();
         return DriverProfileResponse.from(profile);
     }

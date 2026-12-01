@@ -78,7 +78,9 @@ public final class MarketplaceDtos {
     // ------------------------------------------------------------------ customer: applicants
 
     /** No avatar yet. completedTrips is counted from real orders; averageRating is null until the driver is rated. */
-    public record DriverBrief(UUID driverId, String fullName, String licenseClass, long completedTrips, String phone, BigDecimal averageRating, long ratingCount) { }
+    /** userId/avatarVersion: load the photo from /users/{userId}/avatar when avatarVersion is not null. */
+    public record DriverBrief(UUID driverId, String fullName, String licenseClass, long completedTrips, String phone, BigDecimal averageRating, long ratingCount,
+                              UUID userId, Long avatarVersion) { }
 
     public record ApplicantResponse(UUID id, ApplicationStatus status, DriverBrief driver, VehicleBrief vehicle, String driverMessage, String responseReason,
                                     Instant appliedAt, Instant respondedAt, boolean vehicleEligible, List<String> vehicleIssues) { }

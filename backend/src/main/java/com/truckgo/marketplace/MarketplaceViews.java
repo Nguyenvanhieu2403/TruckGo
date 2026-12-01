@@ -86,7 +86,8 @@ class MarketplaceViews {
     DriverBrief driver(DriverProfile profile, User user, boolean revealPhone) {
         RatingSummary rating = rating(profile.getId());
         return new DriverBrief(profile.getId(), user == null ? null : user.getFullName(), profile.getLicenseClass(), completedTrips(profile.getId()),
-                revealPhone && user != null ? user.getPhone() : null, rating.average(), rating.count());
+                revealPhone && user != null ? user.getPhone() : null, rating.average(), rating.count(), profile.getUserId(),
+                user == null || user.getAvatarUpdatedAt() == null ? null : user.getAvatarUpdatedAt().toEpochMilli());
     }
 
     static VehicleBrief vehicle(Vehicle v) {

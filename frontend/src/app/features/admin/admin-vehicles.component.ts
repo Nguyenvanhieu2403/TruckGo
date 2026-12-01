@@ -5,11 +5,12 @@ import { PageResponse, toApiError } from '../../core/api.service';
 import { BodyType, CatalogApi } from '../../core/api/catalog.api';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
 import { ReviewActionsComponent, ReviewDecision } from './review-actions.component';
+import { DocumentPanelComponent } from '../driver/document-panel.component';
 
 @Component({
   selector: 'app-admin-vehicles',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, StatusBadgeComponent, ReviewActionsComponent],
+  imports: [DatePipe, DecimalPipe, StatusBadgeComponent, ReviewActionsComponent, DocumentPanelComponent],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Phương tiện chờ duyệt</h1></div>
@@ -21,7 +22,7 @@ import { ReviewActionsComponent, ReviewDecision } from './review-actions.compone
       @else if (!data() || data()!.items.length === 0) { <div class="empty">Không có phương tiện nào đang chờ duyệt.</div> }
       @else {
         <div class="table-wrap"><table class="table">
-          <thead><tr><th>Biển số</th><th>Thông số</th><th>Tài xế</th><th>Hạn đăng kiểm</th><th>Thao tác</th></tr></thead>
+          <thead><tr><th>Biển số</th><th>Thông số</th><th>Tài xế</th><th>Hạn đăng kiểm</th><th>Giấy tờ</th><th>Thao tác</th></tr></thead>
           <tbody>
             @for (row of data()!.items; track row.vehicle.id) {
               <tr>
@@ -30,8 +31,10 @@ import { ReviewActionsComponent, ReviewDecision } from './review-actions.compone
                 <td>{{ row.vehicle.maxPayloadKg | number }} kg<br><span class="muted">{{ row.vehicle.lengthCm }}×{{ row.vehicle.widthCm }}×{{ row.vehicle.heightCm }} cm</span></td>
                 <td>{{ row.driverName || '—' }}<br>@if (row.driverVerificationStatus) { <app-status-badge [status]="row.driverVerificationStatus" /> }</td>
                 <td>{{ row.vehicle.registrationExpiryDate | date: 'dd/MM/yyyy' }}</td>
+                <td><button class="btn btn-ghost" type="button" (click)="docsFor.set(docsFor() === row.vehicle.id ? null : row.vehicle.id)">Xem giấy tờ</button></td>
                 <td><app-review-actions [subject]="row.vehicle.plateNumber" [busy]="busyId() === row.vehicle.id" (decided)="decide(row, $event)" /></td>
               </tr>
+              @if (docsFor() === row.vehicle.id) { <tr><td colspan="6"><app-document-panel [scope]="{ kind: 'admin-vehicle', vehicleId: row.vehicle.id }" /></td></tr> }
             }
           </tbody>
         </table></div>
@@ -53,6 +56,7 @@ export class AdminVehiclesComponent implements OnInit {
   protected readonly page = signal(0);
   protected readonly loading = signal(true);
   protected readonly busyId = signal<string | null>(null);
+  protected readonly docsFor = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
 

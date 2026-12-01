@@ -231,6 +231,11 @@ app:
       sms-type: ${SMS_TYPE:2}
       base-url: ${SMS_BASE_URL:}
       sandbox: ${SMS_SANDBOX:false}
+  documents:
+    # Driver profiles/vehicles need their licence, ID card, registration and inspection photos before review.
+    require-for-review: ${DOCUMENTS_REQUIRED_FOR_REVIEW:true}
+    max-size: ${DOCUMENT_MAX_FILE_SIZE:5MB}
+    avatar-max-size: ${AVATAR_MAX_FILE_SIZE:2MB}
   storage:
     # s3 (any S3-compatible service: AWS S3, MinIO, Cloudflare R2, DigitalOcean Spaces…), minio (alias) or none.
     # S3_* variables win; the older MINIO_* names still work.
