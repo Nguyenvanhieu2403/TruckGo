@@ -134,7 +134,9 @@ export class RegisterComponent {
       ? this.auth.registerDriver({ ...base, licenseNumber: v.licenseNumber, licenseClass: v.licenseClass })
       : this.auth.registerCustomer(base);
     request$.subscribe({
-      next: () => void this.router.navigate(['/login'], { queryParams: { registered: 1 } }),
+      next: result => result.verificationRequired
+        ? void this.router.navigate(['/verify'], { queryParams: { identifier: base.email ?? base.phone, registered: 1 } })
+        : void this.router.navigate(['/login'], { queryParams: { registered: 1 } }),
       error: (e: unknown) => {
         const apiError = toApiError(e);
         const unmatched = applyServerErrors(this.form, apiError.fieldErrors);

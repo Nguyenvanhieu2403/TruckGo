@@ -54,6 +54,24 @@ public class User {
         if (newPhone == null ? phone != null : !newPhone.equals(phone)) { phone = newPhone; phoneVerified = false; }
     }
 
+    /** Marks the given contact verified, but only if it is still the account's current value. */
+    public boolean markEmailVerified(String verifiedEmail) {
+        if (email == null || !email.equals(verifiedEmail)) return false;
+        emailVerified = true;
+        activateIfPending();
+        return true;
+    }
+
+    public boolean markPhoneVerified(String verifiedPhone) {
+        if (phone == null || !phone.equals(verifiedPhone)) return false;
+        phoneVerified = true;
+        activateIfPending();
+        return true;
+    }
+
+    /** A proven contact completes registration when verification is required. Suspended/locked accounts stay so. */
+    private void activateIfPending() { if (status == UserStatus.PENDING_VERIFICATION) status = UserStatus.ACTIVE; }
+
     public UUID getId() { return id; }
     public String getEmail() { return email; }
     public String getPhone() { return phone; }

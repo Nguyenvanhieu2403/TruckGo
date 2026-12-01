@@ -6,6 +6,13 @@ app:
     login-rate-limit:
       max-failures-per-identifier: 5
       max-attempts-per-ip: 100000
+  account:
+    register-per-ip-per-hour: 100000
+    code-requests-per-ip-per-hour: 100000
+    code-confirm-per-ip-per15m: 100000
+    resend-cooldown: 1ms
+    max-sessions: 0
+    cleanup-initial-delay: 1h
 logging:
   level:
     com.truckgo: WARN

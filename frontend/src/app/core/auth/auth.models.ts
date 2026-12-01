@@ -16,7 +16,8 @@ export interface User {
 }
 
 export interface AuthTokenResponse { accessToken: string; tokenType: 'Bearer'; expiresIn: number; user: User; }
-export interface RegistrationResponse { user: User; driverVerificationStatus: VerificationStatus | null; }
+/** verificationRequired: a code must be confirmed before signing in; user is then null when the contact was already registered. */
+export interface RegistrationResponse { user: User | null; driverVerificationStatus: VerificationStatus | null; verificationRequired: boolean; }
 
 export interface RegisterCustomerPayload { fullName: string; email?: string; phone?: string; password: string; confirmPassword: string; }
 export interface RegisterDriverPayload extends RegisterCustomerPayload { licenseNumber: string; licenseClass: string; }

@@ -181,7 +181,7 @@ app:
     otp-max-sends: ${TRIP_OTP_MAX_SENDS:5}
     # HMAC key for stored codes; blank = derived from JWT_SECRET.
     otp-secret: ${TRIP_OTP_SECRET:}
-    # in-app (notification inbox). An SMS adapter implementing OtpSender can be added for production.
+    # in-app (notification inbox) or sms (SMS to the customer and every delivery contact via SMS_PROVIDER, plus in-app).
     otp-channel: ${TRIP_OTP_CHANNEL:in-app}
     require-delivery-photo: ${TRIP_REQUIRE_DELIVERY_PHOTO:false}
     max-trip-photos: ${TRIP_MAX_PHOTOS:20}
@@ -199,13 +199,52 @@ app:
     retention: ${TRACKING_RETENTION:90d}
     stream-timeout: ${TRACKING_STREAM_TIMEOUT:10m}
     heartbeat: ${TRACKING_HEARTBEAT:20s}
+  # --- Sprint 8: account verification, password reset, sessions ---
+  account:
+    # true: new accounts must confirm an e-mail/phone code before signing in, and registration no longer reveals
+    # whether an e-mail/phone is already used.
+    require-verification: ${ACCOUNT_REQUIRE_VERIFICATION:false}
+    code-ttl: ${ACCOUNT_CODE_TTL:10m}
+    code-max-attempts: ${ACCOUNT_CODE_MAX_ATTEMPTS:5}
+    resend-cooldown: ${ACCOUNT_CODE_RESEND_COOLDOWN:60s}
+    max-codes-per-hour: ${ACCOUNT_MAX_CODES_PER_HOUR:5}
+    # Signed-in devices per account; the oldest is signed out beyond this. 0 = unlimited.
+    max-sessions: ${ACCOUNT_MAX_SESSIONS:5}
+    # HMAC key for codes; empty = derived from JWT_SECRET.
+    code-secret: ${ACCOUNT_CODE_SECRET:}
+    register-per-ip-per-hour: ${ACCOUNT_REGISTER_PER_IP_PER_HOUR:20}
+    code-requests-per-ip-per-hour: ${ACCOUNT_CODE_REQUESTS_PER_IP_PER_HOUR:30}
+    code-confirm-per-ip-per15m: ${ACCOUNT_CODE_CONFIRM_PER_IP_PER_15M:30}
+  messaging:
+    email:
+      # log (development: written to the backend log), sendgrid, resend or none.
+      provider: ${EMAIL_PROVIDER:log}
+      api-key: ${EMAIL_API_KEY:}
+      from: ${EMAIL_FROM:}
+      from-name: ${EMAIL_FROM_NAME:TruckGo}
+    sms:
+      # log, esms (eSMS.vn), twilio or none.
+      provider: ${SMS_PROVIDER:log}
+      api-key: ${SMS_API_KEY:}
+      api-secret: ${SMS_API_SECRET:}
+      sender: ${SMS_SENDER:}
+      sms-type: ${SMS_TYPE:2}
+      base-url: ${SMS_BASE_URL:}
+      sandbox: ${SMS_SANDBOX:false}
   storage:
+    # s3 (any S3-compatible service: AWS S3, MinIO, Cloudflare R2, DigitalOcean Spaces…), minio (alias) or none.
+    # S3_* variables win; the older MINIO_* names still work.
     provider: ${STORAGE_PROVIDER:none}
-    endpoint: ${MINIO_ENDPOINT:}
-    access-key: ${MINIO_ACCESS_KEY:}
-    secret-key: ${MINIO_SECRET_KEY:}
-    bucket: ${MINIO_BUCKET:truckgo-private}
-    region: ${MINIO_REGION:}
+    endpoint: ${S3_ENDPOINT:${MINIO_ENDPOINT:}}
+    access-key: ${S3_ACCESS_KEY:${MINIO_ACCESS_KEY:}}
+    secret-key: ${S3_SECRET_KEY:${MINIO_SECRET_KEY:}}
+    bucket: ${S3_BUCKET:${MINIO_BUCKET:truckgo-private}}
+    region: ${S3_REGION:${MINIO_REGION:}}
+    # true: endpoint/bucket/key (MinIO, R2); false: bucket.endpoint/key (AWS, Spaces); empty: automatic.
+    path-style: ${S3_PATH_STYLE:}
+    key-prefix: ${S3_KEY_PREFIX:}
+    # Create the bucket if missing. Turn off when the bucket is provisioned separately and the key cannot create buckets.
+    create-bucket: ${S3_CREATE_BUCKET:true}
     cleanup:
       # Deletion queue: retried with exponential backoff (1 min, 2, 4 … max-delay) until max-attempts.
       retry-interval: ${STORAGE_CLEANUP_RETRY_INTERVAL:1m}

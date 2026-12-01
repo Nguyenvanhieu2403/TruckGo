@@ -17,7 +17,11 @@ import { fieldError } from '../../shared/form-utils';
       <h1>Đăng nhập</h1>
       <p class="sub">Dùng email hoặc số điện thoại đã đăng ký.</p>
       @if (notice()) { <div class="alert alert-info" role="status">{{ notice() }}</div> }
-      @if (error()) { <div class="alert alert-error" role="alert">{{ error() }}</div> }
+      @if (error()) {
+        <div class="alert alert-error" role="alert">{{ error() }}
+          @if (needsVerification()) { <a [routerLink]="['/verify']" [queryParams]="{ identifier: form.controls.identifier.value }">Nhập mã xác minh</a> }
+        </div>
+      }
       <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <div class="field" [class.invalid]="err('identifier')">
           <label for="identifier">Email hoặc số điện thoại</label>
@@ -29,6 +33,7 @@ import { fieldError } from '../../shared/form-utils';
           <input id="password" type="password" formControlName="password" autocomplete="current-password" />
           @if (err('password'); as e) { <span class="error">{{ e }}</span> }
         </div>
+        <p class="form-aside"><a routerLink="/forgot-password" [queryParams]="form.controls.identifier.value ? { identifier: form.controls.identifier.value } : {}">Quên mật khẩu?</a></p>
         <button class="btn btn-primary btn-block" type="submit" [disabled]="loading()">{{ loading() ? 'Đang đăng nhập…' : 'Đăng nhập' }}</button>
       </form>
       <p class="auth-foot">Chưa có tài khoản? <a routerLink="/register">Đăng ký</a></p>
@@ -41,6 +46,7 @@ export class LoginComponent {
   private readonly route = inject(ActivatedRoute);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly needsVerification = signal(false);
   protected readonly notice = signal<string | null>(this.initialNotice());
   protected readonly form = inject(FormBuilder).nonNullable.group({
     identifier: ['', [Validators.required, Validators.maxLength(254)]],
@@ -57,6 +63,7 @@ export class LoginComponent {
     if (this.form.invalid) return;
     this.loading.set(true);
     this.error.set(null);
+    this.needsVerification.set(false);
     const { identifier, password } = this.form.getRawValue();
     this.auth.login(identifier.trim(), password).subscribe({
       next: user => {
@@ -66,6 +73,7 @@ export class LoginComponent {
       },
       error: (e: unknown) => {
         const apiError = toApiError(e);
+        this.needsVerification.set(apiError.code === 'ACCOUNT_NOT_VERIFIED');
         this.error.set(apiError.status === 400 ? 'Vui lòng kiểm tra lại thông tin đăng nhập' : apiError.message);
         this.form.controls.password.reset('');
         this.loading.set(false);
@@ -77,6 +85,8 @@ export class LoginComponent {
     const params = inject(ActivatedRoute).snapshot.queryParamMap;
     if (params.get('registered')) return 'Đăng ký thành công. Vui lòng đăng nhập để tiếp tục.';
     if (params.get('expired')) return 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.';
+    if (params.get('verified')) return 'Xác minh thành công. Vui lòng đăng nhập.';
+    if (params.get('reset')) return 'Đã đặt lại mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới.';
     return null;
   }
 }

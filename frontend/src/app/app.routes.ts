@@ -12,6 +12,8 @@ export const routes: Routes = [
   { path: 'dang-phat-trien', component: PlaceholderComponent },
   { path: 'login', canActivate: [guestGuard], loadComponent: () => import('./features/auth/login.component').then(m => m.LoginComponent) },
   { path: 'register', canActivate: [guestGuard], loadComponent: () => import('./features/auth/register.component').then(m => m.RegisterComponent) },
+  { path: 'verify', loadComponent: () => import('./features/auth/verify.component').then(m => m.VerifyComponent) },
+  { path: 'forgot-password', canActivate: [guestGuard], loadComponent: () => import('./features/auth/forgot-password.component').then(m => m.ForgotPasswordComponent) },
   {
     path: '', component: AppShellComponent, canActivate: [authGuard],
     children: [
