@@ -14,13 +14,15 @@ public class StorageConfig {
     @Bean
     StorageService storageService(StorageProperties properties) {
         String provider = properties.provider() == null ? "none" : properties.provider().trim().toLowerCase(Locale.ROOT);
-        if ("minio".equals(provider)) {
+        if ("s3".equals(provider) || "minio".equals(provider)) {
             if (isBlank(properties.endpoint()) || isBlank(properties.accessKey()) || isBlank(properties.secretKey()) || isBlank(properties.bucket()))
-                throw new IllegalStateException("app.storage provider=minio requires endpoint, access key, secret key and bucket");
-            return new MinioStorageService(properties);
+                throw new IllegalStateException("app.storage provider=s3 requires endpoint, access key, secret key and bucket");
+            properties.normalizedKeyPrefix(); // fail fast on an invalid prefix
+            log.info("Object storage: S3-compatible endpoint {}, bucket {}, prefix '{}'", properties.endpoint(), properties.bucket(), properties.normalizedKeyPrefix());
+            return new S3StorageService(properties);
         }
         if (!"none".equals(provider)) throw new IllegalStateException("Unknown app.storage.provider: " + provider);
-        log.warn("Object storage is not configured (app.storage.provider=none); shipment photo uploads will be rejected.");
+        log.warn("Object storage is not configured (app.storage.provider=none); file uploads will be rejected.");
         return new DisabledStorageService();
     }
 
