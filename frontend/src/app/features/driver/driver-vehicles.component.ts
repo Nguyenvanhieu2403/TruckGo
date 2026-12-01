@@ -5,12 +5,13 @@ import { VEHICLE_TYPE_LABELS, Vehicle, VehicleApi, VehiclePayload, VehicleType, 
 import { BodyType, CatalogApi } from '../../core/api/catalog.api';
 import { toApiError } from '../../core/api.service';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
+import { DocumentPanelComponent } from './document-panel.component';
 import { applyServerErrors, fieldError } from '../../shared/form-utils';
 
 @Component({
   selector: 'app-driver-vehicles',
   standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, DecimalPipe, StatusBadgeComponent],
+  imports: [ReactiveFormsModule, DatePipe, DecimalPipe, StatusBadgeComponent, DocumentPanelComponent],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Khu vực tài xế</div><h1>Phương tiện</h1></div></div>
@@ -82,12 +83,19 @@ import { applyServerErrors, fieldError } from '../../shared/form-utils';
                 <td><app-status-badge [status]="v.verificationStatus" />
                   @if (v.rejectionReason) { <div class="muted" style="margin-top:6px">{{ v.rejectionReason }}</div> }</td>
                 <td><div class="actions-row">
+                  <button class="btn btn-ghost" type="button" (click)="toggleDocs(v)" [attr.aria-expanded]="docsFor() === v.id">Giấy tờ</button>
                   @if (v.verificationStatus !== 'PENDING_REVIEW') { <button class="btn btn-ghost" type="button" (click)="edit(v)">Sửa</button> }
                   @if (v.verificationStatus === 'NOT_SUBMITTED' || v.verificationStatus === 'REJECTED') {
                     <button class="btn btn-primary" type="button" (click)="submit(v)" [disabled]="busyId() === v.id">Gửi duyệt</button>
                   }
                 </div></td>
               </tr>
+              @if (docsFor() === v.id) {
+                <tr><td colspan="8">
+                  <app-document-panel [scope]="{ kind: 'vehicle', vehicleId: v.id }" [editable]="v.verificationStatus !== 'PENDING_REVIEW'"
+                                      [allowDelete]="v.verificationStatus === 'NOT_SUBMITTED' || v.verificationStatus === 'REJECTED'" (changed)="reloadList()" />
+                </td></tr>
+              }
             }
           </tbody>
         </table></div>
@@ -107,6 +115,10 @@ export class DriverVehiclesComponent implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly busyId = signal<string | null>(null);
+  protected readonly docsFor = signal<string | null>(null);
+
+  toggleDocs(v: Vehicle): void { this.docsFor.update(id => id === v.id ? null : v.id); }
+  reloadList(): void { this.load(); }
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingApproved = signal(false);
   protected readonly message = signal<string | null>(null);

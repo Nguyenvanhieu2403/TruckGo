@@ -1,3 +1,4 @@
+import { AvatarComponent } from '../../shared/avatar.component';
 import { Component, OnInit, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { toApiError } from '../../core/api.service';
@@ -13,7 +14,7 @@ type Pending = { kind: 'accept' | 'reject'; applicant: Applicant };
 @Component({
   selector: 'app-applicants-panel',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, ConfirmDialogComponent],
+  imports: [AvatarComponent, DatePipe, DecimalPipe, ConfirmDialogComponent],
   template: `
   <section class="card" aria-labelledby="applicants-title">
     <div class="head"><h2 id="applicants-title">Tài xế muốn nhận đơn</h2>
@@ -24,7 +25,7 @@ type Pending = { kind: 'accept' | 'reject'; applicant: Applicant };
     @else {
       @for (a of applicants(); track a.id) {
         <article class="applicant" [class.closed]="a.status !== 'PENDING' && a.status !== 'ACCEPTED'" data-testid="applicant">
-          <div class="row"><strong>{{ a.driver?.fullName || 'Tài xế' }}</strong><span [class]="badge(a.status)">{{ labels[a.status] }}</span></div>
+          <div class="row"><app-avatar [userId]="a.driver?.userId" [version]="a.driver?.avatarVersion" [name]="a.driver?.fullName" [small]="true" /><strong>{{ a.driver?.fullName || 'Tài xế' }}</strong><span [class]="badge(a.status)">{{ labels[a.status] }}</span></div>
           <div class="meta">Bằng lái hạng {{ a.driver?.licenseClass || '—' }} · {{ a.driver?.completedTrips ?? 0 }} chuyến đã hoàn thành trên TruckGo
             · @if (a.driver?.averageRating != null) { <span class="rating-badge" [attr.aria-label]="'Đánh giá ' + a.driver!.averageRating + ' trên 5'">★ {{ a.driver!.averageRating }}/5 ({{ a.driver!.ratingCount }})</span> } @else { <span class="muted">Chưa có đánh giá</span> }</div>
           @if (a.vehicle; as v) { <div class="meta">Xe {{ v.plateNumber }} · {{ vehicleLabels[v.vehicleType] }} · {{ bodyLabel(v.bodyTypeCode) }} · {{ v.maxPayloadKg | number }} kg · thùng {{ v.lengthCm }}×{{ v.widthCm }}×{{ v.heightCm }} cm</div> }

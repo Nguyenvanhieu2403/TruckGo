@@ -13,6 +13,8 @@ export interface User {
   phoneVerified: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Null without a profile photo; changes whenever the photo does. */
+  avatarVersion?: number | null;
 }
 
 export interface AuthTokenResponse { accessToken: string; tokenType: 'Bearer'; expiresIn: number; user: User; }

@@ -14,7 +14,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "storage_deletion_tasks")
 public class StorageDeletionTask {
-    public enum Reason { ATTACHMENT_DELETED, DRAFT_DELETED, SHIPMENT_CANCELLED, UPLOAD_COMPENSATION, ORPHAN }
+    public enum Reason { ATTACHMENT_DELETED, DRAFT_DELETED, SHIPMENT_CANCELLED, UPLOAD_COMPENSATION, ORPHAN, DOCUMENT_REPLACED, AVATAR_REPLACED }
     public enum Status { PENDING, DONE, SKIPPED, FAILED }
 
     @Id private UUID id;

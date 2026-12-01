@@ -37,6 +37,12 @@ public class VehicleService {
         this.clock = clock;
     }
 
+    private com.truckgo.document.DocumentRequirements documentRequirements;
+
+    /** Optional so unit tests can build the service without the document module. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDocumentRequirements(com.truckgo.document.DocumentRequirements documentRequirements) { this.documentRequirements = documentRequirements; }
+
     @Transactional
     public VehicleResponse create(UUID userId, CreateVehicleRequest request) {
         DriverProfile profile = drivers.requireProfile(userId);
@@ -85,6 +91,7 @@ public class VehicleService {
         }
         requireFutureExpiry(vehicle.getRegistrationExpiryDate());
         if (vehicle.getBodyTypeCode() == null) throw FieldErrorException.invalid("bodyTypeCode", "Vui lòng khai báo loại thùng xe trước khi gửi duyệt");
+        if (documentRequirements != null) documentRequirements.requireVehicleDocuments(vehicle.getId());
         vehicle.markSubmitted();
         return response(vehicle);
     }

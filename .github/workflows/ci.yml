@@ -88,6 +88,7 @@ jobs:
             -e "s|^LOGIN_MAX_ATTEMPTS_PER_IP=.*|LOGIN_MAX_ATTEMPTS_PER_IP=1000|" \
             -e "s|^ACCOUNT_REGISTER_PER_IP_PER_HOUR=.*|ACCOUNT_REGISTER_PER_IP_PER_HOUR=1000|" \
             -e "s|^ACCOUNT_MAX_SESSIONS=.*|ACCOUNT_MAX_SESSIONS=0|" \
+            -e "s|^DOCUMENTS_REQUIRED_FOR_REVIEW=.*|DOCUMENTS_REQUIRED_FOR_REVIEW=false|" \
             .env
           grep -c '^JWT_SECRET=.\+' .env
 

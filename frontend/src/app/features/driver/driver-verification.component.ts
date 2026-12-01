@@ -5,21 +5,22 @@ import { forkJoin } from 'rxjs';
 import { DriverApi, DriverProfile, Vehicle, VehicleApi } from '../../core/api/account.api';
 import { toApiError } from '../../core/api.service';
 import { StatusBadgeComponent } from '../../shared/status-badge.component';
+import { DocumentPanelComponent } from './document-panel.component';
 
 @Component({
   selector: 'app-driver-verification',
   standalone: true,
-  imports: [RouterLink, DatePipe, StatusBadgeComponent],
+  imports: [RouterLink, DatePipe, StatusBadgeComponent, DocumentPanelComponent],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Khu vực tài xế</div><h1>Trạng thái duyệt hồ sơ</h1></div></div>
     @if (error()) { <div class="alert alert-error" role="alert">{{ error() }}</div> }
     @if (profile(); as p) {
       @switch (p.verificationStatus) {
-        @case ('APPROVED') { <div class="alert alert-success">Hồ sơ tài xế đã được duyệt. Bạn cần ít nhất một phương tiện đã duyệt để nhận đơn khi tính năng này ra mắt.</div> }
+        @case ('APPROVED') { <div class="alert alert-success">Hồ sơ tài xế đã được duyệt. Bạn cần ít nhất một phương tiện đã duyệt để nhận đơn.</div> }
         @case ('PENDING_REVIEW') { <div class="alert alert-warn">Hồ sơ đang chờ quản trị viên duyệt. Bạn chưa thể nhận đơn vận chuyển.</div> }
-        @case ('REJECTED') { <div class="alert alert-error">Hồ sơ bị từ chối: {{ p.rejectionReason }}. Hãy cập nhật giấy phép rồi gửi duyệt lại.</div> }
-        @default { <div class="alert alert-info">Hồ sơ chưa được gửi duyệt. Kiểm tra thông tin giấy phép rồi gửi để quản trị viên xét duyệt.</div> }
+        @case ('REJECTED') { <div class="alert alert-error">Hồ sơ bị từ chối: {{ p.rejectionReason }}. Hãy cập nhật giấy phép/giấy tờ rồi gửi duyệt lại.</div> }
+        @default { <div class="alert alert-info">Hồ sơ chưa được gửi duyệt. Tải ảnh giấy tờ, kiểm tra thông tin giấy phép rồi gửi để quản trị viên xét duyệt.</div> }
       }
       <section class="card">
         <h2>Hồ sơ tài xế</h2>
@@ -36,6 +37,12 @@ import { StatusBadgeComponent } from '../../shared/status-badge.component';
           }
           <a class="btn btn-ghost" routerLink="/driver/profile">Chỉnh sửa giấy phép</a>
         </div>
+      </section>
+      <section class="card">
+        <h2>Giấy tờ tài xế</h2>
+        <p class="muted">Ảnh chụp rõ, đủ 4 góc, không lóa. Chỉ quản trị viên xem được. Thay ảnh khi hồ sơ đã duyệt sẽ đưa hồ sơ về trạng thái chờ duyệt.</p>
+        <app-document-panel [scope]="{ kind: 'driver' }" [editable]="p.verificationStatus !== 'PENDING_REVIEW'"
+                            [allowDelete]="p.verificationStatus === 'NOT_SUBMITTED' || p.verificationStatus === 'REJECTED'" (changed)="reload()" />
       </section>
       <section class="card">
         <h2>Phương tiện</h2>
@@ -56,7 +63,9 @@ export class DriverVerificationComponent implements OnInit {
   protected readonly approvedVehicles = computed(() => this.vehicles().filter(v => v.verificationStatus === 'APPROVED').length);
   protected readonly pendingVehicles = computed(() => this.vehicles().filter(v => v.verificationStatus === 'PENDING_REVIEW').length);
 
-  ngOnInit(): void {
+  ngOnInit(): void { this.reload(); }
+
+  reload(): void {
     forkJoin({ profile: this.drivers.me(), vehicles: this.vehicleApi.mine() }).subscribe({
       next: ({ profile, vehicles }) => { this.profile.set(profile); this.vehicles.set(vehicles); },
       error: (e: unknown) => this.error.set(toApiError(e).message),

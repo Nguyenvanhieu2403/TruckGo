@@ -2,6 +2,8 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserApi } from '../../core/api/account.api';
+import { DocumentApi } from '../../core/api/document.api';
+import { AvatarComponent } from '../../shared/avatar.component';
 import { AccountRecoveryApi, DeviceSession, SessionApi, describeUserAgent } from '../../core/api/account-recovery.api';
 import { toApiError } from '../../core/api.service';
 import { User } from '../../core/auth/auth.models';
@@ -14,7 +16,7 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, NgTemplateOutlet],
+  imports: [ReactiveFormsModule, DatePipe, NgTemplateOutlet, AvatarComponent],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Tài khoản</div><h1>Hồ sơ cá nhân</h1></div></div>
@@ -22,6 +24,14 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
     @if (user(); as u) {
       <section class="card">
         <h2>Thông tin tài khoản</h2>
+        <div class="actions-row" style="margin-bottom:16px">
+          <app-avatar [userId]="u.id" [version]="u.avatarVersion" [name]="u.fullName" />
+          <label class="btn btn-ghost">{{ avatarBusy() ? 'Đang tải…' : 'Đổi ảnh đại diện' }}
+            <input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp" aria-label="Chọn ảnh đại diện" (change)="uploadAvatar($event)" [disabled]="avatarBusy()" />
+          </label>
+          @if (u.avatarVersion) { <button type="button" class="btn-link" (click)="removeAvatar()" [disabled]="avatarBusy()">Xóa ảnh</button> }
+          @if (avatarError()) { <span class="error" role="alert">{{ avatarError() }}</span> }
+        </div>
         <dl class="dl">
           <dt>Vai trò</dt><dd>{{ roleLabel[u.role] }}</dd>
           <dt>Trạng thái</dt><dd>{{ statusLabel[u.status] }}</dd>
@@ -121,6 +131,31 @@ export class ProfileComponent implements OnInit {
   protected readonly verifyMessage = signal<string | null>(null);
   protected readonly verifyOk = signal(false);
   protected readonly describe = describeUserAgent;
+  private readonly documents = inject(DocumentApi);
+  protected readonly avatarBusy = signal(false);
+  protected readonly avatarError = signal<string | null>(null);
+
+  uploadAvatar(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { this.avatarError.set('Ảnh đại diện tối đa 2 MB'); return; }
+    this.avatarBusy.set(true);
+    this.avatarError.set(null);
+    this.documents.uploadAvatar(file).subscribe({
+      next: user => { this.setUser(user); this.auth.updateUser(user); this.avatarBusy.set(false); },
+      error: (e: unknown) => { const err = toApiError(e); this.avatarError.set(err.fieldErrors['file'] ?? err.message); this.avatarBusy.set(false); },
+    });
+  }
+
+  removeAvatar(): void {
+    this.avatarBusy.set(true);
+    this.documents.removeAvatar().subscribe({
+      next: user => { this.setUser(user); this.auth.updateUser(user); this.avatarBusy.set(false); },
+      error: (e: unknown) => { this.avatarError.set(toApiError(e).message); this.avatarBusy.set(false); },
+    });
+  }
   private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder).nonNullable;
   protected readonly roleLabel = ROLE_LABEL;

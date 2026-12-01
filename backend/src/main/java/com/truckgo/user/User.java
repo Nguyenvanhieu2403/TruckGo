@@ -28,6 +28,9 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Column(name = "last_login_at") private Instant lastLoginAt;
+    @Column(name = "avatar_key") private String avatarKey;
+    @Column(name = "avatar_content_type") private String avatarContentType;
+    @Column(name = "avatar_updated_at") private Instant avatarUpdatedAt;
     @Version private long version;
 
     protected User() { }
@@ -71,6 +74,19 @@ public class User {
 
     /** A proven contact completes registration when verification is required. Suspended/locked accounts stay so. */
     private void activateIfPending() { if (status == UserStatus.PENDING_VERIFICATION) status = UserStatus.ACTIVE; }
+
+    /** Returns the previous object key (to delete after commit), or null. */
+    public String changeAvatar(String key, String contentType, Instant now) {
+        String previous = avatarKey;
+        avatarKey = key;
+        avatarContentType = contentType;
+        avatarUpdatedAt = key == null ? null : now;
+        return previous;
+    }
+
+    public String getAvatarKey() { return avatarKey; }
+    public String getAvatarContentType() { return avatarContentType; }
+    public Instant getAvatarUpdatedAt() { return avatarUpdatedAt; }
 
     public UUID getId() { return id; }
     public String getEmail() { return email; }

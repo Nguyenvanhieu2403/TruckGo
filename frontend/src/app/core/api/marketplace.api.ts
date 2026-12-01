@@ -52,6 +52,8 @@ export interface DriverBrief {
   driverId: string; fullName: string | null; licenseClass: string | null; completedTrips: number; phone: string | null;
   /** Null until the driver has been rated; one decimal. */
   averageRating: number | null; ratingCount: number;
+  /** For the profile photo (/users/{userId}/avatar) when avatarVersion is set. */
+  userId?: string | null; avatarVersion?: number | null;
 }
 export interface Applicant {
   id: string; status: ApplicationStatus; driver: DriverBrief | null; vehicle: VehicleBrief | null; driverMessage: string | null; responseReason: string | null;

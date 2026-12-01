@@ -6,6 +6,8 @@ app:
     login-rate-limit:
       max-failures-per-identifier: 5
       max-attempts-per-ip: 100000
+  documents:
+    require-for-review: false
   account:
     register-per-ip-per-hour: 100000
     code-requests-per-ip-per-hour: 100000
