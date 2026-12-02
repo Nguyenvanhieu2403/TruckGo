@@ -596,6 +596,52 @@ Các biến `MINIO_*` cũ vẫn hoạt động (S3_* được ưu tiên). Dùng 
 
 Migration: **V12** (mã xác minh, lý do thu hồi phiên mới), **V13** (giấy tờ tài xế, ảnh đại diện), **V14** (trạng thái `DELIVERY_FAILED/RETURNING/RETURNED`, bỏ qua điểm dừng, loại ảnh mới, khiếu nại, hoàn tiền), **V15** (ảnh chat, đánh giá khách, ẩn đánh giá, giao dịch trực tuyến).
 
+## Nghiệp vụ tài chính và đơn nhiều xe (Sprint 9)
+
+### Hoa hồng theo loại xe / khu vực, chia thu nhập theo từng xe
+
+- ADMIN `/admin/commission`: quy tắc theo loại xe, tỉnh/thành (theo điểm lấy hàng đầu tiên) hoặc cả hai. Quy tắc cụ thể nhất được dùng (loại xe + tỉnh → tỉnh → loại xe → quy tắc chung), không có thì dùng `COMMISSION_RATE`. Tên tỉnh được chuẩn hóa ("TP. HCM", "Thành phố Hồ Chí Minh" là một). Tỉ lệ được chốt vào khoản thanh toán khi mở (`commission_rule_id`), sửa quy tắc không ảnh hưởng khoản cũ.
+- Đơn nhiều xe: `EARNING_SPLIT_MODE=PAYLOAD` (mặc định) chia doanh thu và hoa hồng theo tải trọng tối đa của xe mỗi tài xế đã chạy; `EQUAL` chia đều như trước. Phần lẻ về tài xế dẫn đầu, tổng luôn khớp đúng số tiền.
+
+### Chuyến riêng cho mọi xe của đơn nhiều xe
+
+- Mỗi xe phụ có chuyến riêng (`vehicle_legs`): đến điểm lấy → nhận hàng (ảnh) → vận chuyển (GPS riêng) → giao hàng (ảnh) → khách xác nhận bằng **mã OTP riêng của xe đó**. Tài xế xe phụ thấy mục "Xe của bạn trong đơn nhiều xe" ở `/driver/trips` và màn hình `/driver/legs/{id}`.
+- Khách hàng và ADMIN thấy panel "Từng xe" trong chi tiết đơn: tiến trình, vị trí, ETA, ảnh của từng xe; khách nhập mã từng xe, ADMIN có thể "xác nhận thay" (bắt buộc lý do, ghi nhật ký).
+- Đơn chỉ chuyển `COMPLETED` (và mở thanh toán) khi xe dẫn đầu **và** mọi xe phụ đã được xác nhận (`app.trip.confirm-every-vehicle=true`). Xe phụ chưa giao vẫn giữ lịch bận sau khi xe dẫn đầu giao xong.
+
+### Thanh toán MoMo, ZaloPay và hoàn tiền qua cổng
+
+- `ONLINE_PAYMENT_PROVIDER=vnpay,momo,zalopay` (chọn cổng muốn bật). Khách chọn cổng ở panel thanh toán. Cấu hình `MOMO_*` (All-In-One v2, IPN `{backend}/api/v1/payments/momo/ipn`, trang về `/payment/momo-return`) và `ZALOPAY_*` (callback `{backend}/api/v1/payments/zalopay/callback`, trang về `/payment/zalopay-return`). Chữ ký: MoMo HMAC-SHA256, ZaloPay key1/key2 HMAC-SHA256, VNPay HMAC-SHA512; đều kiểm tra mã giao dịch và số tiền, áp dụng đúng một lần. Khi chạy local, IPN/callback cần URL công khai (ví dụ ngrok); trang trả về vẫn áp dụng kết quả nếu IPN không tới.
+- Hoàn tiền phương thức **ONLINE** (ADMIN, khi xử lý khiếu nại) gọi API hoàn tiền của đúng cổng đã thu (VNPay `merchant_webapi`, MoMo `/v2/gateway/api/refund`, ZaloPay `/v2/refund`). Cổng từ chối hoặc lỗi kết nối thì không ghi nhận gì; thành công thì lưu mã hoàn tiền của cổng (`gateway_refund_id`).
+
+### Đối soát chuyển khoản tự động (SePay)
+
+- Đăng ký webhook SePay tới `{backend}/api/v1/payments/sepay/webhook`, chứng thực "API Key" = `SEPAY_API_KEY`.
+- Tiền vào có nội dung chứa `PLATFORM_TRANSFER_PREFIX` + mã đơn (chịu được việc ngân hàng bỏ dấu cách/gạch nối) **và** đúng số tiền → khoản thanh toán chuyển `PAID` ngay, quyết toán ví tài xế, báo khách. Mọi trường hợp khác (không có mã, sai số tiền, đơn đã trả) vào hàng chờ `/admin/bank-transfers` để khớp tay hoặc bỏ qua. Mỗi giao dịch SePay chỉ xử lý một lần.
+
+### Hóa đơn điện tử
+
+- Khách nhập thông tin xuất hóa đơn ở `/profile` (cá nhân, hoặc doanh nghiệp: tên, MST, địa chỉ), có thể bật tự xuất khi thanh toán xong; hoặc bấm "Xuất hóa đơn" ở đơn đã thanh toán. Giá đơn là giá đã gồm VAT (`EINVOICE_VAT_RATE`, mặc định 8%).
+- `EINVOICE_PROVIDER=simulated` (mặc định dev): đánh số theo sequence, hóa đơn HTML in được, ghi rõ **"giả lập – không có giá trị pháp lý"**. ADMIN `/admin/invoices`: phát hành lại hóa đơn lỗi, hủy hóa đơn.
+- Kết nối nhà cung cấp thật (Viettel S-Invoice, VNPT, MISA, BKAV…): viết một bean `EInvoiceProvider` (`issue`, `cancel`, `document`) bật theo `app.einvoice.provider=<mã>`; phần còn lại không phải đổi.
+
+### ETA theo tuyến đường thật
+
+- Khi có `MAPS_ROUTE_PROVIDER` (google/mapbox/osrm), ETA của xe dẫn đầu và từng xe phụ dùng quãng đường và thời gian lái xe thực tế của nhà cung cấp (có cache và quota sẵn có). Kết quả được dùng lại khi xe còn trong `ETA_REROUTE_METERS` (500 m) và chưa quá `ETA_REFRESH` (3 phút) để tiết kiệm quota. Không có nhà cung cấp hoặc nhà cung cấp không trả lời → quay về ước tính đường chim bay, luôn ghi rõ cơ sở ước tính.
+
+### API mới (`/api/v1`)
+
+| Nhóm | Endpoint |
+|---|---|
+| Hoa hồng | ADMIN `GET/POST /admin/finance/commission-rules`, `PUT /admin/finance/commission-rules/{id}` |
+| Xe phụ (tài xế) | `GET /driver/legs`, `GET /driver/legs/{shipmentId}`, `POST /driver/legs/{shipmentId}/{arrived, pickup, start, deliver, tracking-pause, tracking-resume}`, `POST /driver/legs/{shipmentId}/location`, `POST /driver/legs/{shipmentId}/photos`, `GET /driver/legs/{shipmentId}/photos/{id}/content` |
+| Từng xe (khách/admin) | CUSTOMER `GET /customer/shipments/{id}/vehicles`, `POST …/vehicles/{legId}/confirm`, `POST …/vehicles/{legId}/otp/resend`, `GET …/vehicles/{legId}/tracking/history`; ADMIN `GET /admin/trips/{id}/vehicles`, `POST /admin/trips/{id}/vehicles/{legId}/force-confirm`, `GET …/tracking/history` |
+| Cổng thanh toán | `POST /customer/shipments/{id}/payment/online?provider=VNPAY/MOMO/ZALOPAY`, `POST /payments/momo/ipn`, `GET /payments/momo/return`, `POST /payments/zalopay/callback`, `GET /payments/zalopay/return` |
+| Đối soát | `POST /payments/sepay/webhook`; ADMIN `GET /admin/finance/bank-transfers[?status=]`, `GET /admin/finance/bank-transfers/summary`, `POST …/{id}/match`, `POST …/{id}/ignore` |
+| Hóa đơn | CUSTOMER `GET/PUT /customer/invoice-profile`, `GET/POST /customer/shipments/{id}/invoice`; `GET /invoices/{id}/document`; ADMIN `GET /admin/invoices`, `POST /admin/invoices/{id}/retry`, `POST /admin/invoices/{id}/cancel` |
+
+Migration: **V16** (quy tắc hoa hồng, `commission_rule_id`/`split_mode` trên thanh toán), **V17** (`vehicle_legs`, `vehicle_leg_locations`, `leg_id` cho ảnh mốc), **V18** (hoàn tiền qua cổng), **V19** (`bank_transfers`), **V20** (`invoice_profiles`, `einvoices`, sequence số hóa đơn).
+
 ## Cơ sở dữ liệu
 
 Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_driver_vehicle_tables.sql` (V1 giữ nguyên). Flyway tự chạy khi backend khởi động; database Sprint 1 chỉ có V1 nên V2 được áp dụng tiếp.
@@ -810,6 +856,14 @@ Hoàn thiện Sprint 3 thêm: unit test geocoding (Google thành công/không k�
 Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, OTP (HMAC, khóa, hết hạn), trạng thái LIVE/STALE/OFFLINE/PAUSED/ENDED; integration test luồng ASSIGNED → COMPLETED với ảnh và GPS (PostgreSQL, Redis), giới hạn tần suất/trùng/nhảy vị trí/thời gian, quyền tài xế/khách/admin, OTP sai/khóa/gửi lại/hết hạn, điểm dừng theo thứ tự, mất Redis, sự cố có audit, luồng SSE chỉ của đúng đơn; frontend (danh sách/chi tiết chuyến, chia sẻ vị trí, theo dõi, OTP, sự cố) và E2E chuyến đi.
 
 ## Giới hạn còn tồn tại
+
+**Sprint 9**
+
+- MoMo/ZaloPay/hoàn tiền qua cổng và webhook SePay được viết theo tài liệu công khai của từng bên và có unit test chữ ký, nhưng chưa chạy thử với tài khoản sandbox thật trong môi trường phát triển này — cần thử end-to-end bằng sandbox trước khi bật production.
+- Hóa đơn điện tử chỉ có bản giả lập; cần viết adapter cho nhà cung cấp đã ký hợp đồng. Hóa đơn không tự điều chỉnh khi hoàn tiền một phần (ADMIN hủy và khách xuất lại).
+- Xe phụ của đơn nhiều xe đi thẳng lấy hàng → giao hàng; bỏ qua điểm, giao thất bại/hoàn hàng và đổi tài xế vẫn chỉ áp dụng cho xe dẫn đầu. ADMIN dùng "xác nhận thay" cho các trường hợp ngoại lệ của xe phụ.
+- Vị trí xe phụ được làm mới bằng polling 20 giây (xe dẫn đầu vẫn dùng SSE).
+- ETA theo tuyến đường dùng thời gian lái xe điển hình của nhà cung cấp, chưa tính tắc đường theo thời gian thực (trừ khi nhà cung cấp tự tính).
 
 **Sprint 8**
 
