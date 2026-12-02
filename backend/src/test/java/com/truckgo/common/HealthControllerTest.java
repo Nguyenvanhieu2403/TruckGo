@@ -30,6 +30,7 @@ class HealthControllerTest {
 
     @Autowired MockMvc mockMvc;
     @MockitoBean UserRepository users;
+    @MockitoBean com.truckgo.auth.AuthSessionRepository sessions;
 
     @Test void healthReturnsStandardEnvelopeWithoutAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/health"))
