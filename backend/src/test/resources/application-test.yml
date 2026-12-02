@@ -19,3 +19,5 @@ logging:
   level:
     com.truckgo: WARN
     com.truckgo.audit: INFO
+    # Integration tests read verification codes from the development "log" e-mail/SMS provider.
+    com.truckgo.messaging.LogGateway: INFO

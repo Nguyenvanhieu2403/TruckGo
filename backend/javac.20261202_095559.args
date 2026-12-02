@@ -1,0 +1,6 @@
+-Xmaxerrs
+100000
+-proc:none
+-d
+/tmp/parsecheck
+@/tmp/all.txt

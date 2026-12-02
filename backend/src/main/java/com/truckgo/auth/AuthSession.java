@@ -56,5 +56,7 @@ public class AuthSession {
     public UUID getReplacedBySessionId() { return replacedBySessionId; }
     public void setReplacedBySessionId(UUID replacedBySessionId) { this.replacedBySessionId = replacedBySessionId; }
     public Instant getLastUsedAt() { return lastUsedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public String getUserAgent() { return userAgent; }
     public void setLastUsedAt(Instant lastUsedAt) { this.lastUsedAt = lastUsedAt; }
 }

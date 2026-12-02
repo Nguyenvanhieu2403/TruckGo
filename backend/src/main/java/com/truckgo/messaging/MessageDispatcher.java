@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -21,15 +21,27 @@ public class MessageDispatcher {
     private final ApplicationEventPublisher events;
     private final MessageGateway email;
     private final MessageGateway sms;
-    private final TaskExecutor executor;
+    private final ThreadPoolTaskExecutor executor;
 
     public MessageDispatcher(ApplicationEventPublisher events, @Qualifier("emailGateway") MessageGateway email,
-                             @Qualifier("smsGateway") MessageGateway sms, @Qualifier("messagingExecutor") TaskExecutor executor) {
+                             @Qualifier("smsGateway") MessageGateway sms) {
         this.events = events;
         this.email = email;
         this.sms = sms;
-        this.executor = executor;
+        // Private pool (not a bean, so Spring Boot's default task executor stays in place for everything else).
+        ThreadPoolTaskExecutor pool = new ThreadPoolTaskExecutor();
+        pool.setCorePoolSize(2);
+        pool.setMaxPoolSize(4);
+        pool.setQueueCapacity(1000);
+        pool.setThreadNamePrefix("messaging-");
+        pool.setWaitForTasksToCompleteOnShutdown(true);
+        pool.setAwaitTerminationSeconds(10);
+        pool.initialize();
+        this.executor = pool;
     }
+
+    @jakarta.annotation.PreDestroy
+    void shutdown() { executor.shutdown(); }
 
     /** Must be called inside a transaction; the message is dropped if it rolls back. */
     public void sendAfterCommit(OutboundMessage message) { events.publishEvent(new Queued(message)); }

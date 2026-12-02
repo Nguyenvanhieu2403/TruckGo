@@ -11,8 +11,9 @@ Nền tảng kết nối khách hàng thuê xe tải với tài xế.
 - Sprint 6: **thực hiện chuyến và GPS** — vòng đời chuyến, theo dõi vị trí, ảnh mốc, OTP nhận hàng, sự cố.
 - Hoàn thiện (nhánh `main`): **đánh giá tài xế**, job dọn phiên đăng nhập hết hạn, giao diện admin đổi trạng thái người dùng.
 - Sprint 7: **thanh toán, hoa hồng, ví tài xế, rút tiền, đối soát** và **chat theo đơn**.
+- Sprint 8 (nhánh `sprint-8`): **hoàn thiện bản web** — lưu trữ S3 cấu hình được; xác minh email/SĐT, quên mật khẩu, quản lý thiết bị; adapter email/SMS; giấy tờ tài xế/xe và ảnh đại diện; bỏ qua điểm dừng, giao thất bại, hoàn hàng, hủy/đổi tài xế khi đang chạy; khiếu nại và hoàn tiền; chat realtime có ảnh; tài xế đánh giá khách, kiểm duyệt đánh giá; màn hình dịch vụ theo điểm dừng; ETA cơ bản; thanh toán VNPay (sandbox).
 
-Chưa có: cổng thanh toán online (VNPay/MoMo…), hóa đơn điện tử, ứng dụng di động native.
+Chưa có: hóa đơn điện tử, MoMo/ZaloPay, ứng dụng di động native (GPS nền, push).
 
 ## Kiến trúc
 
@@ -152,7 +153,7 @@ Cache: JSON trong Redis, key `catalog:v1:*`, TTL `CATALOG_CACHE_TTL` (mặc đ�
 
 ### Ảnh hàng hóa và lưu trữ
 
-- `StorageService` (put/get/delete/list) với `MinioStorageService` (MinIO Java SDK, mọi endpoint S3) và `DisabledStorageService` khi `STORAGE_PROVIDER=none` — lúc đó upload trả **503**, không giả thành công.
+- `StorageService` (put/get/delete/list) với `S3StorageService` (giao thức S3, cấu hình ở mục Sprint 8) và `DisabledStorageService` khi `STORAGE_PROVIDER=none` — lúc đó upload trả **503**, không giả thành công.
 - Chỉ chủ đơn, chỉ khi `DRAFT`, tối đa 10 ảnh/đơn, 5 MB/ảnh (413). Định dạng xác định bằng **magic bytes** (JPEG/PNG/WebP), không dựa vào tên hay Content-Type (sai → 415).
 - Object key do máy chủ sinh: `shipments/{shipmentId}/{uuid}.{ext}`; tên tệp gốc chỉ làm tên hiển thị đã làm sạch, không bao giờ dùng làm đường dẫn.
 - Bucket riêng tư; ảnh được trả qua `GET /shipments/{id}/attachments/{aid}/content` sau khi kiểm tra quyền (`Cache-Control: private`, `nosniff`). Client không thấy endpoint, bucket, key hay credential MinIO.
@@ -514,6 +515,87 @@ Mã lỗi: `PAYMENT_ALREADY_PAID`, `PAYMENT_AWAITING_CONFIRMATION`, `PAYMENT_NOT
 | POST | `/customer/shipments/{id}/chat/read`, `/driver/trips/{id}/chat/read` | Như trên |
 | GET | `/admin/shipments/{id}/chat` | `ADMIN` (chỉ đọc) |
 
+## Hoàn thiện bản web (Sprint 8)
+
+### Lưu trữ tệp trên S3
+
+Mọi ảnh/tệp (ảnh hàng, ảnh chuyến, giấy tờ tài xế, ảnh đại diện, ảnh chat, ảnh khiếu nại) đi qua `StorageService` → `S3StorageService` (giao thức S3 SigV4, dùng được với **AWS S3, Cloudflare R2, DigitalOcean Spaces, Wasabi, MinIO**). Bucket luôn riêng tư; API stream tệp sau khi kiểm tra quyền, client không thấy endpoint/bucket/key.
+
+| Biến | Ví dụ AWS | Ví dụ R2 | Ghi chú |
+|---|---|---|---|
+| `STORAGE_PROVIDER` | `s3` | `s3` | `minio` vẫn được chấp nhận (bí danh); `none` = tắt upload (503) |
+| `S3_ENDPOINT` | `https://s3.ap-southeast-1.amazonaws.com` | `https://<account>.r2.cloudflarestorage.com` | để trống trong Compose = MinIO đi kèm |
+| `S3_REGION` | `ap-southeast-1` | `auto` | |
+| `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | | | key chỉ cần Get/Put/Delete/ListBucket trên đúng bucket |
+| `S3_PATH_STYLE` | `false` | `true` | trống = tự chọn |
+| `S3_KEY_PREFIX` | `truckgo/prod` | | dùng chung một bucket cho nhiều môi trường |
+| `S3_CREATE_BUCKET` | `false` | `false` | `true` chỉ tiện cho môi trường thử |
+
+Các biến `MINIO_*` cũ vẫn hoạt động (S3_* được ưu tiên). Dùng S3 bên ngoài thì có thể bỏ service `minio`/`minio-init` khỏi Compose.
+
+### Tài khoản
+
+- **Xác minh email/SĐT và quên mật khẩu** bằng mã 6 số (HMAC trong DB, dùng một lần, tối đa 5 lần nhập sai, hết hạn sau `ACCOUNT_CODE_TTL`, mã mới thay mã cũ, tối đa `ACCOUNT_MAX_CODES_PER_HOUR`/giờ). Mã gắn với đúng email/SĐT đã nhận; đổi liên hệ thì mã cũ vô hiệu. Màn hình: `/verify`, `/forgot-password`, nút "Xác minh" trong Hồ sơ.
+- **Chống dò tài khoản**: các API yêu cầu mã luôn trả 202 như nhau; giới hạn theo IP và cooldown theo email/SĐT (kể cả khi không tồn tại). `ACCOUNT_REQUIRE_VERIFICATION=true`: tài khoản mới ở `PENDING_VERIFICATION`, phải nhập mã trước khi đăng nhập, và đăng ký bằng email/SĐT đã có trả cùng phản hồi như đăng ký mới (chủ tài khoản nhận thông báo).
+- **Đặt lại mật khẩu** đăng xuất mọi thiết bị.
+- **Thu hồi access token ngay**: mỗi request kiểm tra phiên (family) của token còn sống, nên logout/đặt lại mật khẩu/đăng xuất thiết bị có hiệu lực tức thì (không còn "tối đa 15 phút").
+- **Thiết bị đang đăng nhập** (Hồ sơ): xem, đăng xuất từng thiết bị hoặc mọi thiết bị khác; tối đa `ACCOUNT_MAX_SESSIONS` thiết bị (cũ nhất bị đăng xuất).
+- **Email/SMS**: `EMAIL_PROVIDER` = `log` (dev: ghi ra log backend) | `sendgrid` | `resend` | `none`; `SMS_PROVIDER` = `log` | `esms` (eSMS.vn) | `twilio` | `none`. Tin được gửi **sau khi transaction commit**, trên luồng nền, thử lại 1 lần; nhà cung cấp lỗi không làm hỏng request. Production phải đặt nhà cung cấp thật (backend cảnh báo nếu để `log` với profile `prod`). `TRIP_OTP_CHANNEL=sms`: mã nhận hàng gửi SMS cho khách **và mọi người nhận ở điểm giao**.
+
+### Giấy tờ tài xế và ảnh đại diện
+
+- Tài xế tải GPLX (trước/sau), CCCD; mỗi xe tải giấy đăng ký, đăng kiểm, bảo hiểm, ảnh xe. JPEG/PNG/WebP ≤ 5 MB, kiểm tra magic bytes. Mỗi ô một tệp; tải lại = thay (tệp cũ vào hàng đợi xóa).
+- `DOCUMENTS_REQUIRED_FOR_REVIEW=true` (mặc định): chưa đủ giấy tờ bắt buộc thì không gửi duyệt được (`DOCUMENTS_MISSING`). Thay giấy tờ khi hồ sơ/xe đã duyệt → quay về chờ duyệt.
+- Admin xem ảnh ngay trong màn hình duyệt tài xế/phương tiện. Chỉ chủ và admin xem được giấy tờ.
+- Ảnh đại diện (≤ 2 MB) cho mọi người dùng; ảnh của **tài xế** hiển thị cho khách ở danh sách ứng tuyển/phân công.
+
+### Ngoại lệ khi chạy chuyến
+
+| Tình huống | Ai | Kết quả |
+|---|---|---|
+| Không phục vụ được điểm dừng trung gian | Tài xế, kèm lý do | Điểm `SKIPPED`, khách được báo, lịch sử ghi lý do |
+| Không giao được ở điểm cuối | Tài xế, lý do + ảnh `FAILED_DELIVERY_PHOTO` | `IN_TRANSIT → DELIVERY_FAILED` |
+| Chọn giao lại / hoàn hàng | Khách (hoặc admin) | `→ IN_TRANSIT` hoặc `→ RETURNING` |
+| Đã mang hàng về điểm lấy | Tài xế (ảnh `RETURN_PHOTO`) | `RETURNING → RETURNED`: kết thúc chuyến, mở thanh toán như đơn hoàn thành |
+| Hủy đơn đã có tài xế, trước khi tài xế đến | Khách | `ASSIGNED → CANCELLED`, tài xế được gỡ và báo |
+| Hủy đơn đang chạy | Admin, kèm lý do | `→ CANCELLED`, gỡ tài xế, dừng GPS, ghi audit |
+| Đổi tài xế giữa chuyến (hỏng xe…) | Admin | Phân công cũ `RELEASED`, tài xế/xe mới nhận cùng slot từ thời điểm hiện tại; kiểm tra duyệt, điều kiện xe, trùng lịch; tiến độ điểm dừng giữ nguyên |
+
+**ETA cơ bản** cho khách: khoảng cách đường chim bay từ vị trí GPS mới nhất tới điểm kế tiếp × `app.tracking.eta-road-factor` (1,3) ở `eta-average-speed-kmh` (35 km/h); luôn ghi rõ là ước tính, không hiển thị khi mất tín hiệu.
+
+### Khiếu nại và hoàn tiền
+
+- Khách gửi khiếu nại (hàng hư/mất, trễ, tính sai, thái độ, thanh toán…) kèm tối đa 5 ảnh, từ khi có tài xế tới `DISPUTE_WINDOW` (30 ngày) sau khi đơn kết thúc; mỗi đơn một khiếu nại đang mở.
+- Admin (`/admin/disputes`): tiếp nhận → giải quyết (có thể kèm hoàn tiền) hoặc từ chối; khách được báo từng bước.
+- **Hoàn tiền** ghi nhận tiền đã trả lại ngoài hệ thống (tiền mặt/chuyển khoản + mã giao dịch); tổng hoàn không vượt số đã trả (khóa dòng thanh toán); tùy chọn trừ một phần vào ví tài xế (bút toán `ADJUSTMENT` âm). Khách thấy số đã hoàn trong phần thanh toán.
+
+### Chat, đánh giá, dịch vụ theo điểm
+
+- Chat đẩy realtime qua luồng SSE thông báo sẵn có (sự kiện `chat`), polling chỉ còn dự phòng 20 giây; gửi được ảnh (chỉ người trong cuộc và admin xem).
+- Tài xế đánh giá khách sau chuyến hoàn thành (cùng thời hạn); tài xế thấy điểm trung bình của khách. Admin (`/admin/ratings`) ẩn/hiện đánh giá tài xế; đánh giá bị ẩn không hiển thị và không tính điểm.
+- `/admin/services`: bật/tắt dịch vụ và chọn phạm vi cả đơn / từng điểm dừng (lấy hàng, giao hàng, mọi điểm).
+
+### Thanh toán trực tuyến VNPay
+
+`ONLINE_PAYMENT_PROVIDER=vnpay` + `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` (đăng ký sandbox tại sandbox.vnpayment.vn), `VNPAY_RETURN_URL` (trang `/payment/vnpay-return` của web). Đăng ký IPN URL `{backend}/api/v1/payments/vnpay/ipn` trong cổng VNPay. Kết quả (IPN hoặc trang trả về) được kiểm tra chữ ký HMAC-SHA512, mã merchant, mã giao dịch và số tiền, áp dụng đúng một lần, rồi quyết toán như chuyển khoản. TruckGo không lưu dữ liệu thẻ.
+
+### API mới (`/api/v1`)
+
+| Nhóm | Endpoint |
+|---|---|
+| Tài khoản (công khai) | `GET /auth/options`, `POST /auth/verification/send`, `POST /auth/verification/confirm`, `POST /auth/password/forgot`, `POST /auth/password/reset` |
+| Thiết bị | `GET /users/me/sessions`, `DELETE /users/me/sessions/{id}`, `POST /users/me/sessions/revoke-others` |
+| Ảnh đại diện | `PUT/DELETE /users/me/avatar`, `GET /users/{id}/avatar` |
+| Giấy tờ | `GET /drivers/me/documents`, `PUT/DELETE /drivers/me/documents/{type}`, `GET /drivers/me/documents/files/{id}`, `GET/PUT/DELETE /vehicles/{id}/documents[/{type}]`, ADMIN `GET /admin/drivers/{profileId}/documents`, `GET /admin/vehicles/{id}/documents`, `GET /admin/documents/{id}/content` |
+| Chuyến | DRIVER `POST /driver/trips/{id}/stops/{stopId}/skip`, `POST /driver/trips/{id}/delivery-failed`, `POST /driver/trips/{id}/returned`; CUSTOMER `POST /customer/shipments/{id}/delivery-failure/decision`; ADMIN `POST /admin/trips/{id}/delivery-failure/decision`, `POST /admin/trips/{id}/cancel`, `GET /admin/trips/{id}/handover-candidates`, `POST /admin/trips/{id}/handover` |
+| Khiếu nại/hoàn tiền | CUSTOMER `POST /customer/shipments/{id}/disputes/photos`, `GET/POST /customer/shipments/{id}/disputes`, `GET /customer/shipments/{id}/refunds`; ADMIN `GET /admin/disputes`, `POST /admin/disputes/{id}/review`, `POST /admin/disputes/{id}/resolve`, `GET/POST /admin/payments/{id}/refunds` |
+| Chat | `POST …/chat/images` (multipart), `GET …/chat/images/{attachmentId}` |
+| Đánh giá | DRIVER `GET/POST /driver/trips/{id}/customer-rating`; ADMIN `GET /admin/ratings`, `POST /admin/ratings/{id}/hide`, `POST /admin/ratings/{id}/unhide` |
+| Danh mục | ADMIN `GET /admin/catalogs/shipment-services`, `PATCH /admin/catalogs/shipment-services/{code}/scope` |
+| VNPay | `GET /payments/online/options`, CUSTOMER `POST /customer/shipments/{id}/payment/online`, `GET /payments/vnpay/ipn`, `GET /payments/vnpay/return` |
+
+Migration: **V12** (mã xác minh, lý do thu hồi phiên mới), **V13** (giấy tờ tài xế, ảnh đại diện), **V14** (trạng thái `DELIVERY_FAILED/RETURNING/RETURNED`, bỏ qua điểm dừng, loại ảnh mới, khiếu nại, hoàn tiền), **V15** (ảnh chat, đánh giá khách, ẩn đánh giá, giao dịch trực tuyến).
+
 ## Cơ sở dữ liệu
 
 Migration mới: `backend/src/main/resources/db/migration/V2__create_auth_user_driver_vehicle_tables.sql` (V1 giữ nguyên). Flyway tự chạy khi backend khởi động; database Sprint 1 chỉ có V1 nên V2 được áp dụng tiếp.
@@ -691,6 +773,8 @@ docker compose config -q
 
 Bộ `frontend/e2e/` chạy **trong CI** (job E2E của `.github/workflows/ci.yml`: dựng stack Compose dùng một lần với mật khẩu ngẫu nhiên, Flyway chạy khi backend khởi động, cài Chromium, lưu báo cáo Playwright + screenshot/trace khi lỗi, `docker compose down -v` khi kết thúc; không dùng database thật nào). Bộ test điều khiển trình duyệt trên **stack thật** (nginx, API, PostgreSQL, Redis, MinIO) — không mock. Gồm: đăng ký từ trang chủ, đăng nhập, giữ phiên khi tải lại, sai mật khẩu; wizard 5 bước (chặn bước thiếu dữ liệu, thêm/xóa điểm giao, tổng 330 kg / 2,562 m³, tải ảnh và từ chối tệp giả, cảnh báo tải trọng, dịch vụ loại trừ nhau, xác nhận không có giá), đăng đơn, tìm/lọc, hủy có lý do; sửa và xóa nháp; hỏi xác nhận khi rời trang; màn hình 390px; khách khác không xem được đơn; admin chỉ xem.
 
+Từ Sprint 8, chạy E2E cục bộ cần nới các giới hạn giống CI (trong `.env`): `DOCUMENTS_REQUIRED_FOR_REVIEW=false` (test tạo tài xế không tải giấy tờ), `ACCOUNT_REGISTER_PER_IP_PER_HOUR=1000`, `ACCOUNT_MAX_SESSIONS=0`, `LOGIN_MAX_ATTEMPTS_PER_IP=1000`.
+
 ```bash
 docker compose up -d --build
 # Admin cho test quyền quản trị (tuỳ chọn; thiếu thì test admin được skip)
@@ -727,24 +811,31 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 
 ## Giới hạn còn tồn tại
 
+**Sprint 8**
+
+- Chưa có app di động native: web không gửi GPS khi chạy nền/tắt màn hình, chưa có push notification.
+- Email/SMS/VNPay cần tài khoản nhà cung cấp thật; mặc định dev ghi tin ra log và tắt VNPay. Chưa có MoMo/ZaloPay, hóa đơn điện tử.
+- Hoàn tiền chỉ **ghi nhận** tiền đã trả lại ngoài hệ thống (không gọi API hoàn tiền của VNPay/ngân hàng).
+- ETA là ước tính theo đường chim bay, không theo tuyến đường/giao thông thật.
+- Đơn nhiều xe: bỏ qua điểm, giao thất bại, đổi tài xế áp dụng cho luồng chuyến của tài xế dẫn đầu (như Sprint 6).
+- Dọn object mồ côi vẫn chỉ quét `shipments/`; giấy tờ, ảnh đại diện bị thay được xóa qua hàng đợi xóa, không qua sweeper.
+- Thu hồi access token tức thì thêm một truy vấn nhỏ (có index) mỗi request.
+
 **Hoàn thiện (main)**
 
-- Đánh giá chỉ một chiều (khách → tài xế); chưa có kiểm duyệt/ẩn nhận xét bởi ADMIN, chưa có tài xế đánh giá khách.
 - Điểm trung bình tính trực tiếp từ bảng `driver_ratings` mỗi lần hiển thị (có index theo tài xế); khi lượng dữ liệu lớn nên lưu tổng hợp vào `driver_profiles`.
 
 **Sprint 7**
 
-- Chưa tích hợp cổng thanh toán online; chuyển khoản do ADMIN đối chiếu sao kê thủ công (chưa đọc sao kê/webhook ngân hàng). Tích hợp VNPay/MoMo sau này cần thêm một adapter gọi `PaymentService` khi nhận IPN/webhook (chuyển `PENDING` → `PAID` và quyết toán như chuyển khoản).
+- Chuyển khoản ngân hàng vẫn do ADMIN đối chiếu sao kê thủ công (chưa đọc sao kê/webhook ngân hàng); VNPay đã có từ Sprint 8.
 - Hoa hồng một tỉ lệ chung (theo biến môi trường), chưa theo loại xe/khu vực; đổi tỉ lệ chỉ áp dụng cho đơn hoàn thành sau đó.
 - Đơn nhiều xe chia đều thu nhập giữa các tài xế, chưa theo loại xe/quãng đường từng xe.
-- Chưa xuất hóa đơn VAT/chứng từ; chưa hoàn tiền/khiếu nại thanh toán.
-- Chat làm mới bằng polling 5 giây (chưa đẩy qua SSE), chưa gửi ảnh/tệp.
+- Chưa xuất hóa đơn VAT/chứng từ.
 
 **Sprint 6**
 
-- Chưa có adapter SMS/Zalo cho OTP; kênh mặc định là thông báo trong ứng dụng của chính khách hàng (mã chỉ đọc được khi còn hiệu lực). Người nhận khác chủ đơn chưa nhận được mã.
-- Web không gửi GPS khi chạy nền/tắt màn hình; tracking nền cần app native. Không có ETA.
-- Chưa có quy trình bỏ qua điểm dừng, hủy/đổi tài xế khi đang chạy chuyến, hay xử lý giao thất bại ngoài việc báo sự cố.
+- Kênh OTP mặc định vẫn là thông báo trong ứng dụng; đặt `TRIP_OTP_CHANNEL=sms` để gửi SMS cho người nhận (Sprint 8).
+- Web không gửi GPS khi chạy nền/tắt màn hình; tracking nền cần app native.
 - Kiểm tra vị trí ở mức hợp lý (thời gian, thứ tự, tốc độ nhảy) — không chống được thiết bị bị giả lập GPS chủ đích.
 - Mỗi instance giữ luồng SSE trong bộ nhớ; scale ngang cần Redis (đã có Pub/Sub) và sticky không bắt buộc.
 
@@ -755,10 +846,8 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 - Lịch bận tính từ giờ lấy hàng tới hạn giao (hoặc thời lượng mặc định) + đệm; không tính thời gian di chuyển giữa hai chuyến theo bản đồ.
 - Phân công cũ đã trùng lịch trước V9 không bị chặn (giữ nguyên dữ liệu); phân công mới luôn được kiểm tra.
 - Thay tài xế một bước chỉ chọn trong các yêu cầu đang chờ; khi đơn đã đủ xe các yêu cầu khác đã bị từ chối, nên thường phải gỡ tài xế rồi chờ tài xế mới gửi yêu cầu.
-- Đơn `ASSIGNED` vẫn không hủy được (quy tắc Sprint 3); muốn hủy thì gỡ tài xế trước.
 - Luồng SSE giữ trong bộ nhớ từng instance (fan-out qua Redis Pub/Sub); chưa có push mobile/email.
 - Danh sách cache tối đa 30s nên một đơn vừa qua hạn nhận có thể còn hiện tới 30s; gửi yêu cầu luôn kiểm tra lại nên không nhận nhầm.
-- Chưa có ảnh đại diện tài xế; hiển thị số chuyến hoàn thành và điểm đánh giá thật.
 
 
 **Sprint 4**
@@ -766,7 +855,7 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 - Mapbox và OSRM cần tọa độ mọi điểm (Google dùng được địa chỉ). Quota đếm theo cửa sổ giờ/ngày cố định (UTC), không phải cửa sổ trượt; Redis lỗi thì quota chỉ đếm trong từng instance.
 - Giới hạn tính giá đếm số phiên bản đã tạo; lần bấm trả lại báo giá cũ (dữ liệu không đổi) không bị tính.
 - Đăng đơn chưa bắt buộc có báo giá đã xác nhận (giữ hành vi Sprint 3); chỉ đơn có báo giá `ACCEPTED` mới lên Marketplace, và chọn tài xế cũng kiểm tra lại báo giá `ACCEPTED`.
-- Dịch vụ theo điểm hiện mới bật cho bốc/dỡ hàng; muốn bật thêm cần cập nhật `applies_to`/`stop_types` trong DB (chưa có màn hình ADMIN cho hai cột này). Phí theo điểm dùng cùng mức phí dịch vụ với phí theo đơn.
+- Phí theo điểm dùng cùng mức phí dịch vụ với phí theo đơn (phạm vi chỉnh tại `/admin/services` từ Sprint 8).
 
 
 **Sprint 3**
@@ -777,14 +866,12 @@ Sprint 6 thêm: unit test chuyển trạng thái, điểm dừng, tọa độ, O
 - Dữ liệu số nhà ở Việt Nam trên OpenStreetMap còn thưa: nhiều địa chỉ chỉ tìm được tới mức đường/phường, khi đó tọa độ để trống (hoặc người dùng tự chọn gợi ý gần đúng). Server công cộng miễn phí chỉ dành cho lưu lượng nhỏ.
 - Báo giá bằng OSRM cần đủ tọa độ mọi điểm; nếu tọa độ chưa được điền (vừa lưu xong, hoặc không tìm được) thì vẫn chờ quản trị viên nhập quãng đường như trước.
 - Ảnh vẫn đi qua backend (stream, không presigned upload) để giữ nguyên kiểm tra quyền, magic bytes và metadata trước khi chấp nhận.
-- Ảnh của đơn đã hủy bị xóa ngay (không có thời gian lưu giữ để khiếu nại); cần thì thêm độ trễ vào hàng đợi.
+- Ảnh hàng hóa của đơn đã hủy bị xóa ngay; ảnh khiếu nại, ảnh chuyến được giữ.
 - E2E chỉ chạy Chromium (đã chạy trong CI trên stack Compose dùng một lần).
 
 **Sprint 2**
 
-- Chưa xác minh email/SĐT (OTP/link) và chưa có quên mật khẩu; đăng ký trả 409 khi email/SĐT đã tồn tại (có thể bị dùng để dò tài khoản — chấp nhận cho đến khi có luồng xác minh).
-- Access token còn hiệu lực tới 15 phút sau logout (không có denylist). Tài khoản bị khóa thì bị chặn ngay.
+- Khi `ACCOUNT_REQUIRE_VERIFICATION=false` (mặc định), đăng ký vẫn trả 409 khi email/SĐT đã tồn tại (đã giới hạn theo IP); bật cờ này để ẩn hoàn toàn.
 - Rate limit theo IP dựa trên `X-Forwarded-For` do nginx đặt (`$remote_addr`). Cổng 8080 của backend đang được publish trong Compose; nếu backend lộ trực tiếp ra ngoài, header này có thể bị giả mạo — production chỉ nên mở backend sau reverse proxy tin cậy. Giới hạn theo identifier không bị ảnh hưởng.
-- Chưa có upload ảnh GPLX/đăng kiểm (chờ hạ tầng lưu trữ tệp); chưa có danh mục loại xe cấu hình được.
-- Chưa giới hạn số phiên đồng thời mỗi người dùng (phiên hết hạn đã được job dọn định kỳ).
+- Chưa có danh mục loại xe cấu hình được qua giao diện.
 - Khóa JWT là HMAC đối xứng; nếu sau này có nhiều dịch vụ cần xác minh token, nên chuyển sang RS256/JWKS.
