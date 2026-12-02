@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserApi } from '../../core/api/account.api';
 import { DocumentApi } from '../../core/api/document.api';
 import { AvatarComponent } from '../../shared/avatar.component';
+import { InvoiceProfilePanelComponent } from '../payments/invoice-profile-panel.component';
 import { AccountRecoveryApi, DeviceSession, SessionApi, describeUserAgent } from '../../core/api/account-recovery.api';
 import { toApiError } from '../../core/api.service';
 import { User } from '../../core/auth/auth.models';
@@ -16,7 +17,7 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [ReactiveFormsModule, DatePipe, NgTemplateOutlet, AvatarComponent],
+  imports: [ReactiveFormsModule, DatePipe, NgTemplateOutlet, AvatarComponent, InvoiceProfilePanelComponent],
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Tài khoản</div><h1>Hồ sơ cá nhân</h1></div></div>
@@ -117,6 +118,7 @@ const STATUS_LABEL: Record<string, string> = { ACTIVE: 'Đang hoạt động', P
         </ul>
       </section>
     } @else if (!loadError()) { <p class="muted">Đang tải hồ sơ…</p> }
+    @if (user()?.role === 'CUSTOMER') { <app-invoice-profile-panel /> }
   </main>`,
 })
 export class ProfileComponent implements OnInit {

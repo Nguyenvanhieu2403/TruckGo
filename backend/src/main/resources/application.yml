@@ -268,6 +268,16 @@ app:
       return-url: ${ZALOPAY_RETURN_URL:}
       # Public URL of this backend's /api/v1/payments/zalopay/callback.
       callback-url: ${ZALOPAY_CALLBACK_URL:}
+  einvoice:
+    # none, simulated (development: local numbering, printable HTML marked as having no legal value) or a real adapter's code.
+    provider: ${EINVOICE_PROVIDER:simulated}
+    seller-name: ${EINVOICE_SELLER_NAME:CÔNG TY TNHH TRUCKGO}
+    seller-tax-code: ${EINVOICE_SELLER_TAX_CODE:}
+    seller-address: ${EINVOICE_SELLER_ADDRESS:}
+    series: ${EINVOICE_SERIES:1C26TTG}
+    # VAT on transport services; order prices are VAT-inclusive.
+    vat-rate: ${EINVOICE_VAT_RATE:0.08}
+    item-name: ${EINVOICE_ITEM_NAME:Cước vận chuyển hàng hóa đường bộ}
   sepay:
     # API key configured on the SePay webhook (Authorization: Apikey ...). Empty = webhook refused.
     api-key: ${SEPAY_API_KEY:}

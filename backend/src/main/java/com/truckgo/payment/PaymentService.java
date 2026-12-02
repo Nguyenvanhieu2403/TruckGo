@@ -66,6 +66,10 @@ public class PaymentService {
     private final Clock clock;
     private PaymentRefundRepository refunds;
     private CommissionPolicy commissionPolicy;
+    private org.springframework.context.ApplicationEventPublisher publisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPublisher(org.springframework.context.ApplicationEventPublisher publisher) { this.publisher = publisher; }
     private com.truckgo.vehicle.VehicleRepository vehicles;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -286,6 +290,7 @@ public class PaymentService {
             ledger.save(new WalletEntry(cashCollector, WalletEntryType.CASH_COLLECTED, payment.getAmount().negate(), shipment.getId(), null,
                     "Thu tiền mặt đơn " + code, actor, now));
         ledger.flush();
+        if (publisher != null) publisher.publishEvent(new PaymentSettledEvent(payment.getId(), shipment.getId(), payment.getCustomerId()));
         log.info("Payment settled payment={} shipment={} method={} drivers={}", payment.getId(), shipment.getId(), payment.getMethod(), carriers.size());
     }
 

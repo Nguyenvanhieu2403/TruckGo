@@ -71,6 +71,7 @@ export const routes: Routes = [
           { path: 'ratings', loadComponent: () => import('./features/admin/admin-ratings.component').then(m => m.AdminRatingsComponent) },
           { path: 'services', loadComponent: () => import('./features/admin/admin-services.component').then(m => m.AdminServicesComponent) },
           { path: 'bank-transfers', loadComponent: () => import('./features/admin/admin-bank-transfers.component').then(m => m.AdminBankTransfersComponent) },
+          { path: 'invoices', loadComponent: () => import('./features/admin/admin-invoices.component').then(m => m.AdminInvoicesComponent) },
           { path: 'commission', loadComponent: () => import('./features/admin/admin-commission.component').then(m => m.AdminCommissionComponent) },
           { path: 'finance', loadComponent: () => import('./features/admin/admin-finance.component').then(m => m.AdminFinanceComponent) },
           { path: 'quotes', loadComponent: () => import('./features/pricing/admin-quotes.component').then(m => m.AdminQuotesComponent) },

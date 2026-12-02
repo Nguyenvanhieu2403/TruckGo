@@ -18,11 +18,12 @@ import { DisputePanelComponent } from '../disputes/dispute-panel.component';
 import { AdminTripActionsComponent } from '../trips/admin-trip-actions.component';
 import { ChatPanelComponent } from '../chat/chat-panel.component';
 import { VehiclesPanelComponent } from '../trips/vehicles-panel.component';
+import { InvoicePanelComponent } from '../payments/invoice-panel.component';
 
 @Component({
   selector: 'app-shipment-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent, PaymentPanelComponent, ChatPanelComponent, DisputePanelComponent, AdminTripActionsComponent, VehiclesPanelComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent, PaymentPanelComponent, ChatPanelComponent, DisputePanelComponent, AdminTripActionsComponent, VehiclesPanelComponent, InvoicePanelComponent],
   template: `
   <main class="container">
     <a [routerLink]="admin() ? '/admin/shipments' : '/customer/shipments'" class="kicker">← Danh sách đơn</a>
@@ -85,8 +86,8 @@ import { VehiclesPanelComponent } from '../trips/vehicles-panel.component';
             <app-applicants-panel [shipmentId]="s.id" [canChoose]="s.status === 'PUBLISHED' && !s.assignment" [vehicleCount]="s.vehicle.vehicleCount"
               [assignedCount]="s.assignments?.length ?? 0" [refresh]="refreshes()" (changed)="reload()" />
           }
-          @if (!admin() && s.status === 'COMPLETED') { <app-payment-panel [shipmentId]="s.id" /> <app-rating-panel [shipmentId]="s.id" /> }
-          @if (!admin() && s.status === 'RETURNED') { <app-payment-panel [shipmentId]="s.id" /> }
+          @if (!admin() && s.status === 'COMPLETED') { <app-payment-panel [shipmentId]="s.id" /> <app-invoice-panel [shipmentId]="s.id" /> <app-rating-panel [shipmentId]="s.id" /> }
+          @if (!admin() && s.status === 'RETURNED') { <app-payment-panel [shipmentId]="s.id" /> <app-invoice-panel [shipmentId]="s.id" /> }
           @if (s.vehicle.vehicleCount > 1 && hasVehicles(s.status)) { <app-vehicles-panel [shipmentId]="s.id" [status]="s.status" [mode]="admin() ? 'admin' : 'customer'" (changed)="reload()" /> }
           @if (admin()) { <app-admin-trip-actions [shipmentId]="s.id" [status]="s.status" (changed)="reload()" /> }
           @if (!admin() && canDispute(s.status)) { <app-dispute-panel [shipmentId]="s.id" /> }
