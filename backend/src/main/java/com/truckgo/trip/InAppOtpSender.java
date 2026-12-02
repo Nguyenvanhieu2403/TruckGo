@@ -38,6 +38,17 @@ class InAppOtpSender implements OtpSender {
                         + ". Chỉ nhập mã khi bạn đã nhận đủ hàng; không chia sẻ mã cho người khác.", "SHIPMENT", shipmentId);
     }
 
+    @Override
+    public void sendForVehicle(UUID customerUserId, UUID shipmentId, UUID legId, String label, String code, Instant expiresAt) {
+        notifications.notify(customerUserId, NotificationType.VEHICLE_DELIVERY_OTP, "Mã xác nhận nhận hàng " + label,
+                "Mã xác nhận cho " + label + " là " + code + ", hiệu lực đến " + TIME.format(expiresAt)
+                        + ". Chỉ nhập mã khi đã nhận đủ hàng từ xe này; không chia sẻ mã cho người khác.", "SHIPMENT", shipmentId,
+                "VEHICLE_OTP:" + legId + ":" + UUID.randomUUID());
+    }
+
+    @Override
+    public void revokeVehicle(UUID legId) { repository.redactByEventKeyPrefix("VEHICLE_OTP:" + legId + ":%", REVOKED); }
+
     /** The code must not stay readable in the inbox (or the database) once it is used, replaced or expired. */
     @Override
     public void revoke(UUID shipmentId) { repository.redact(NotificationType.DELIVERY_OTP.name(), shipmentId, REVOKED); }

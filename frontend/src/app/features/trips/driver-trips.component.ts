@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PageResponse, toApiError } from '../../core/api.service';
 import { DriverTripApi, TripSummary, TripView } from '../../core/api/trip.api';
+import { DriverLegSummary, LEG_STATUS_LABELS, VehicleLegApi } from '../../core/api/vehicle-leg.api';
 import { VEHICLE_TYPE_LABELS } from '../../core/api/account.api';
 import { formatVnd } from '../../shared/money';
 import { formatKg } from '../shipments/shipment-labels';
@@ -16,6 +17,15 @@ import { ShipmentStatusBadgeComponent } from '../shipments/shipment-status-badge
   template: `
   <main class="container">
     <div class="page-head"><div><div class="kicker">Khu vực tài xế</div><h1>Chuyến của tôi</h1></div></div>
+    @if (legs().length) {
+      <section class="card legs" aria-label="Xe phụ trong đơn nhiều xe">
+        <h2>Xe của bạn trong đơn nhiều xe</h2>
+        @for (l of legs(); track l.shipmentId) {
+          <a class="leg" [routerLink]="['/driver/legs', l.shipmentId]" data-testid="leg-item"><strong>{{ l.shipmentCode }}</strong>
+            <span class="badge">{{ legLabels[l.status] }}</span><span class="muted">{{ l.plateNumber }} · {{ l.pickupTime | date: 'HH:mm dd/MM' }}</span></a>
+        }
+      </section>
+    }
     <div class="segmented" role="tablist" aria-label="Nhóm chuyến">
       @for (t of tabs; track t.value) {
         <button type="button" role="tab" [class.active]="view() === t.value" [attr.aria-selected]="view() === t.value" (click)="select(t.value)">{{ t.label }}</button>
@@ -58,11 +68,15 @@ import { ShipmentStatusBadgeComponent } from '../shipments/shipment-status-badge
   styles: [`.segmented{margin-bottom:14px;flex-wrap:wrap}.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:0 12px;align-items:end}.filter-actions{padding-bottom:14px}
   .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.trip{display:flex;flex-direction:column;gap:8px;margin:0;color:inherit;text-decoration:none}
   .trip:hover,.trip:focus-visible{border-color:#8eb85a}.head{display:flex;justify-content:space-between;align-items:center;gap:8px}.route span{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+  .legs{margin-bottom:14px}.leg{display:flex;gap:10px;align-items:center;padding:6px 0;color:inherit;text-decoration:none;flex-wrap:wrap}
   .facts{display:grid;grid-template-columns:80px minmax(0,1fr);gap:2px 8px;margin:0;font-size:13px}.facts dt{color:var(--tg-muted)}.facts dd{margin:0}
   @media(max-width:700px){.filters{grid-template-columns:minmax(0,1fr)}}`],
 })
 export class DriverTripsComponent implements OnInit {
   private readonly api = inject(DriverTripApi);
+  private readonly legApi = inject(VehicleLegApi);
+  protected readonly legs = signal<DriverLegSummary[]>([]);
+  protected readonly legLabels = LEG_STATUS_LABELS;
   protected readonly tabs: { value: TripView; label: string }[] = [
     { value: 'ACTIVE', label: 'Đang thực hiện' }, { value: 'UPCOMING', label: 'Sắp thực hiện' }, { value: 'COMPLETED', label: 'Đã hoàn thành' },
     { value: 'INCIDENT', label: 'Có sự cố' }, { value: 'ALL', label: 'Tất cả' },
@@ -79,7 +93,10 @@ export class DriverTripsComponent implements OnInit {
   protected readonly vnd = formatVnd;
   protected readonly kg = formatKg;
 
-  ngOnInit(): void { this.load(0); }
+  ngOnInit(): void {
+    this.load(0);
+    this.legApi.mine(true).subscribe({ next: p => this.legs.set(p.items), error: () => this.legs.set([]) });
+  }
 
   select(view: TripView): void { this.view.set(view); this.load(0); }
 

@@ -49,6 +49,10 @@ public class DeliveryConfirmationService {
     private final TripEventHub events;
     private final TripProperties properties;
     private final Clock clock;
+    private VehicleLegGate legGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLegGate(VehicleLegGate legGate) { this.legGate = legGate; }
 
     public DeliveryConfirmationService(DeliveryConfirmationRepository confirmations, ShipmentRepository shipments, ShipmentStatusHistoryRepository statusHistory,
                                        DriverProfileRepository drivers, OtpCodec codec, OtpSender sender, NotificationService notifications,
@@ -85,6 +89,8 @@ public class DeliveryConfirmationService {
         Shipment shipment = lockOwned(customerId, shipmentId);
         if (shipment.getStatus() != ShipmentStatus.DELIVERED) throw TripErrors.status(ShipmentStatus.DELIVERED.name(), shipment.getStatus());
         DeliveryConfirmation c = confirmations.findFirstByShipmentIdOrderByCreatedAtDesc(shipmentId).orElseThrow(() -> new ResourceNotFoundException("Chưa có mã xác nhận"));
+        if (c.getStatus() == DeliveryConfirmation.Status.CONFIRMED)
+            throw BusinessRuleException.conflict(TripErrors.OTP_INVALID, "Xe chính đã được xác nhận; đơn đang chờ các xe còn lại");
         Instant now = clock.instant();
         Instant available = c.getLastSentAt().plus(properties.otpResendCooldown());
         if (now.isBefore(available))
@@ -110,6 +116,8 @@ public class DeliveryConfirmationService {
         if (shipment.getStatus() != ShipmentStatus.DELIVERED) throw TripErrors.status(ShipmentStatus.DELIVERED.name(), shipment.getStatus());
         DeliveryConfirmation c = confirmations.findFirstByShipmentIdOrderByCreatedAtDesc(shipmentId).orElseThrow(() -> new ResourceNotFoundException("Chưa có mã xác nhận"));
         Instant now = clock.instant();
+        if (c.getStatus() == DeliveryConfirmation.Status.CONFIRMED)
+            throw BusinessRuleException.conflict(TripErrors.OTP_INVALID, "Xe chính đã được xác nhận; đơn đang chờ các xe còn lại");
         if (c.getStatus() == DeliveryConfirmation.Status.LOCKED)
             throw BusinessRuleException.conflict(TripErrors.OTP_LOCKED, "Đã nhập sai quá số lần cho phép, vui lòng yêu cầu mã mới");
         if (c.isExpiredAt(now)) throw BusinessRuleException.conflict(TripErrors.OTP_EXPIRED, "Mã xác nhận đã hết hạn, vui lòng yêu cầu mã mới");
@@ -122,13 +130,39 @@ public class DeliveryConfirmationService {
         }
         String cleanNote = TripTransitionService.clean(note);
         c.confirm(now, customerId, cleanNote);
+        confirmations.flush();
+        sender.revoke(shipmentId);
+        long waiting = legGate == null ? 0 : legGate.pending(shipment);
+        if (waiting > 0) {
+            // Multi-vehicle order: the lead vehicle is confirmed, the order completes once every other vehicle is.
+            tracking.endSession(shipmentId, now);
+            statusHistory.save(new ShipmentStatusHistory(shipmentId, ShipmentStatus.DELIVERED, ShipmentStatus.DELIVERED, customerId,
+                    "Khách hàng xác nhận xe chính; còn " + waiting + " xe chờ xác nhận" + (cleanNote == null ? "" : ": " + cleanNote)));
+            drivers.findById(shipment.getAssignedDriverId()).ifPresent(d -> notifications.notify(d.getUserId(), NotificationType.DELIVERY_CONFIRMED,
+                    "Đơn " + shipment.getShipmentCode() + ": đã xác nhận xe của bạn", "Khách hàng đã xác nhận nhận hàng từ xe của bạn; đơn hoàn tất khi các xe còn lại được xác nhận.",
+                    "SHIPMENT", shipmentId));
+            events.publishStatus(shipment);
+            log.info("Lead vehicle confirmed shipment={} waitingVehicles={}", shipmentId, waiting);
+            return;
+        }
+        complete(shipment, customerId, cleanNote == null ? "Khách hàng xác nhận đã nhận hàng" : "Khách hàng xác nhận đã nhận hàng: " + cleanNote);
+    }
+
+    /** True once the lead vehicle's code was confirmed (the order may still wait for its other vehicles). */
+    @Transactional(readOnly = true)
+    public boolean leadConfirmed(UUID shipmentId) {
+        return confirmations.findFirstByShipmentIdOrderByCreatedAtDesc(shipmentId).map(c -> c.getStatus() == DeliveryConfirmation.Status.CONFIRMED).orElse(false);
+    }
+
+    /** DELIVERED -> COMPLETED: closes tracking, records history, tells the lead driver and opens the payment. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void complete(Shipment shipment, UUID actorId, String reason) {
+        Instant now = clock.instant();
+        UUID shipmentId = shipment.getId();
         shipment.markCompleted(now);
         shipments.flush();
-        confirmations.flush();
         tracking.endSession(shipmentId, now);
-        statusHistory.save(new ShipmentStatusHistory(shipmentId, ShipmentStatus.DELIVERED, ShipmentStatus.COMPLETED, customerId,
-                cleanNote == null ? "Khách hàng xác nhận đã nhận hàng" : "Khách hàng xác nhận đã nhận hàng: " + cleanNote));
-        sender.revoke(shipmentId);
+        statusHistory.save(new ShipmentStatusHistory(shipmentId, ShipmentStatus.DELIVERED, ShipmentStatus.COMPLETED, actorId, reason));
         drivers.findById(shipment.getAssignedDriverId()).ifPresent(d -> notifications.notify(d.getUserId(), NotificationType.DELIVERY_CONFIRMED,
                 "Đơn " + shipment.getShipmentCode() + " đã hoàn thành", "Khách hàng đã xác nhận nhận hàng đơn " + shipment.getShipmentCode() + ".", "SHIPMENT", shipmentId));
         publisher.publishEvent(new ShipmentCompletedEvent(shipmentId));

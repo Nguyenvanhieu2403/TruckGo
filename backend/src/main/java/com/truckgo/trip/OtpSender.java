@@ -15,4 +15,11 @@ public interface OtpSender {
 
     /** Makes previously sent codes for the order unreadable where the channel allows it (e.g. in-app messages). */
     default void revoke(UUID shipmentId) { }
+
+    /** Code of one extra vehicle of a multi-vehicle order; revoked on its own, never by {@link #revoke}. */
+    default void sendForVehicle(UUID customerUserId, UUID shipmentId, UUID legId, String label, String code, Instant expiresAt) {
+        send(customerUserId, shipmentId, label, code, expiresAt);
+    }
+
+    default void revokeVehicle(UUID legId) { }
 }

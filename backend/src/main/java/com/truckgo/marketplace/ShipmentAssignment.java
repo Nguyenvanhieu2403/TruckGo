@@ -50,7 +50,7 @@ public class ShipmentAssignment {
         updatedAt = at;
     }
 
-    void finish(Instant at) {
+    public void finish(Instant at) {
         status = AssignmentStatus.FINISHED;
         finishedAt = at;
         updatedAt = at;

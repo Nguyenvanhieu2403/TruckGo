@@ -299,11 +299,21 @@ public class AssignmentService {
         return active.size();
     }
 
-    /** The trip was delivered: drivers and vehicles are free again from now on. */
+    private com.truckgo.trip.VehicleLegRepository legs;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLegs(com.truckgo.trip.VehicleLegRepository legs) { this.legs = legs; }
+
+    /**
+     * The lead vehicle delivered: drivers and vehicles are free again from now on, except extra vehicles of a
+     * multi-vehicle order that are still on their own trip (they are freed when they deliver).
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public int finishAll(UUID shipmentId) {
         Instant now = clock.instant();
-        List<ShipmentAssignment> active = assignments.findByShipmentIdAndStatusOrderBySlotNoAsc(shipmentId, AssignmentStatus.ACTIVE);
+        java.util.Set<UUID> stillDriving = legs == null ? java.util.Set.of() : new java.util.HashSet<>(legs.undeliveredAssignments(shipmentId));
+        List<ShipmentAssignment> active = assignments.findByShipmentIdAndStatusOrderBySlotNoAsc(shipmentId, AssignmentStatus.ACTIVE).stream()
+                .filter(a -> !stillDriving.contains(a.getId())).toList();
         active.forEach(a -> a.finish(now));
         assignments.flush();
         return active.size();

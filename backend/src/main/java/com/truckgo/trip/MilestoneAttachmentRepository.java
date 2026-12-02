@@ -9,4 +9,5 @@ public interface MilestoneAttachmentRepository extends Repository<MilestoneAttac
     MilestoneAttachment save(MilestoneAttachment link);
     List<MilestoneAttachment> findByShipmentId(UUID shipmentId);
     boolean existsByAttachmentId(UUID attachmentId);
+    List<MilestoneAttachment> findByLegId(UUID legId);
 }

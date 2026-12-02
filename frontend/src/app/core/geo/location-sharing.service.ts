@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { DriverTripApi, TrackingPolicy } from '../api/trip.api';
+import { Observable } from 'rxjs';
+import { DriverTripApi, LocationAck, LocationPayload, TrackingPolicy } from '../api/trip.api';
 import { toApiError } from '../api.service';
 import { GEOLOCATION, metersBetween } from './geolocation';
 
@@ -33,12 +34,15 @@ export class LocationSharingService {
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   /** GPS-grade fixes first; devices that cannot give one (no GPS, a desktop) fall back to network positioning. */
   private highAccuracy = true;
+  /** Where fixes go: the lead trip by default, or an extra vehicle's leg of a multi-vehicle order. */
+  private send: (id: string, body: LocationPayload) => Observable<LocationAck> = (id, body) => this.api.location(id, body);
 
-  start(shipmentId: string, policy: TrackingPolicy): void {
+  start(shipmentId: string, policy: TrackingPolicy, sender?: (id: string, body: LocationPayload) => Observable<LocationAck>): void {
     if (!this.geo) { this.state.set('unavailable'); this.message.set('Trình duyệt không hỗ trợ định vị.'); return; }
     // Starting again while the device has no position (state 'error') is the driver's "try again": restart the watch.
     if (this.watchId !== null && this.shipmentId() === shipmentId && this.state() !== 'error') return;
     this.stop();
+    this.send = sender ?? ((id, body) => this.api.location(id, body));
     this.shipmentId.set(shipmentId);
     this.policy = policy;
     this.highAccuracy = true;
@@ -97,7 +101,7 @@ export class LocationSharingService {
       if (elapsed < this.policy.movingIntervalSeconds * 1000 || (moved < this.policy.minDistanceMeters && elapsed < interval)) return;
     }
     this.inFlight = true;
-    this.api.location(id, {
+    this.send(id, {
       latitude: round(point.latitude), longitude: round(point.longitude), accuracy: p.coords.accuracy ?? null,
       speed: p.coords.speed === null ? null : Math.round(p.coords.speed * 3.6 * 100) / 100,   // m/s → km/h
       heading: p.coords.heading === null || Number.isNaN(p.coords.heading) ? null : p.coords.heading % 360,

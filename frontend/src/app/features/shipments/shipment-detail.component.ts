@@ -17,11 +17,12 @@ import { PaymentPanelComponent } from '../payments/payment-panel.component';
 import { DisputePanelComponent } from '../disputes/dispute-panel.component';
 import { AdminTripActionsComponent } from '../trips/admin-trip-actions.component';
 import { ChatPanelComponent } from '../chat/chat-panel.component';
+import { VehiclesPanelComponent } from '../trips/vehicles-panel.component';
 
 @Component({
   selector: 'app-shipment-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent, PaymentPanelComponent, ChatPanelComponent, DisputePanelComponent, AdminTripActionsComponent],
+  imports: [DatePipe, DecimalPipe, RouterLink, ShipmentStatusBadgeComponent, AttachmentPanelComponent, CancelDialogComponent, QuotePanelComponent, ApplicantsPanelComponent, AssignmentsPanelComponent, RatingPanelComponent, PaymentPanelComponent, ChatPanelComponent, DisputePanelComponent, AdminTripActionsComponent, VehiclesPanelComponent],
   template: `
   <main class="container">
     <a [routerLink]="admin() ? '/admin/shipments' : '/customer/shipments'" class="kicker">← Danh sách đơn</a>
@@ -86,6 +87,7 @@ import { ChatPanelComponent } from '../chat/chat-panel.component';
           }
           @if (!admin() && s.status === 'COMPLETED') { <app-payment-panel [shipmentId]="s.id" /> <app-rating-panel [shipmentId]="s.id" /> }
           @if (!admin() && s.status === 'RETURNED') { <app-payment-panel [shipmentId]="s.id" /> }
+          @if (s.vehicle.vehicleCount > 1 && hasVehicles(s.status)) { <app-vehicles-panel [shipmentId]="s.id" [status]="s.status" [mode]="admin() ? 'admin' : 'customer'" (changed)="reload()" /> }
           @if (admin()) { <app-admin-trip-actions [shipmentId]="s.id" [status]="s.status" (changed)="reload()" /> }
           @if (!admin() && canDispute(s.status)) { <app-dispute-panel [shipmentId]="s.id" /> }
           @if (hasChat(s.status)) { <app-chat-panel [shipmentId]="s.id" [mode]="admin() ? 'admin' : 'customer'" /> }
@@ -147,6 +149,8 @@ export class ShipmentDetailComponent implements OnInit {
   }
 
   /** Complaints are possible once a driver took the order. */
+  hasVehicles(status: string): boolean { return ['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'DELIVERY_FAILED', 'RETURNING', 'COMPLETED', 'RETURNED'].includes(status); }
+
   canDispute(status: ShipmentDetail['status']): boolean {
     return ['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERY_FAILED', 'RETURNING', 'RETURNED', 'DELIVERED', 'COMPLETED'].includes(status);
   }

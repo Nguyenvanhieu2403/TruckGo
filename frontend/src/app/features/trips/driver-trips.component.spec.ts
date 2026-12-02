@@ -22,12 +22,15 @@ describe('DriverTripsComponent', () => {
   it('lists active trips and switches tabs', () => {
     const fixture = TestBed.createComponent(DriverTripsComponent);
     fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/driver/legs').flush(ok({ items: [{ shipmentId: 'sh-9', shipmentCode: 'TG-LEG', status: 'IN_TRANSIT', orderStatus: 'IN_TRANSIT',
+      pickupTime: '2026-11-02T01:00:00Z', pickupAddress: null, deliveryAddress: null, plateNumber: '51C-999.99' }], page: 0, size: 20, totalElements: 1, totalPages: 1 }));
     const req = http.expectOne(r => r.url === '/api/v1/driver/trips');
     expect(req.request.params.get('view')).toBe('ACTIVE');
     req.flush(ok(page([trip])));
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelectorAll('[data-testid=trip-item]').length).toBe(1);
+    expect(el.querySelectorAll('[data-testid=leg-item]').length).toBe(1);
     expect(el.textContent).toContain('360.000 VNĐ');
     expect(el.textContent).toContain('1 sự cố đang mở');
     [...el.querySelectorAll('[role=tab]')].find(b => b.textContent?.includes('Đã hoàn thành'))!.dispatchEvent(new Event('click'));

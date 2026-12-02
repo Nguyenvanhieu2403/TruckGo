@@ -59,6 +59,10 @@ public class TripTransitionService {
     private final ApplicationEventPublisher publisher;
     private final TripProperties properties;
     private final Clock clock;
+    private VehicleLegGate legGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLegGate(VehicleLegGate legGate) { this.legGate = legGate; }
 
     public TripTransitionService(ShipmentRepository shipments, DriverProfileRepository drivers, StopProgressRepository progress,
                                  ShipmentStatusHistoryRepository statusHistory, ShipmentAttachmentRepository attachments,
@@ -155,6 +159,7 @@ public class TripTransitionService {
         tracking.endSession(trip.shipment().getId(), now);
         finish(trip, ShipmentStatus.IN_TRANSIT, request.note(), "Tài xế xác nhận đã giao hàng", "Tài xế đã giao hàng đơn ");
         confirmations.issue(trip.shipment());
+        if (legGate != null) legGate.ensure(trip.shipment());   // extra vehicles still on the road keep their schedule blocked
         publisher.publishEvent(new ShipmentDeliveredEvent(trip.shipment().getId()));
     }
 

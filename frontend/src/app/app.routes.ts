@@ -36,6 +36,7 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'marketplace' },
           { path: 'trips', loadComponent: () => import('./features/trips/driver-trips.component').then(m => m.DriverTripsComponent) },
           { path: 'trips/:shipmentId', loadComponent: () => import('./features/trips/driver-trip-detail.component').then(m => m.DriverTripDetailComponent) },
+          { path: 'legs/:shipmentId', loadComponent: () => import('./features/trips/driver-leg.component').then(m => m.DriverLegComponent) },
           { path: 'trips/:shipmentId/navigation', loadComponent: () => import('./features/trips/driver-trip-navigation.component').then(m => m.DriverTripNavigationComponent) },
           { path: 'trips/:shipmentId/incidents', loadComponent: () => import('./features/trips/driver-trip-incidents.component').then(m => m.DriverTripIncidentsComponent) },
           { path: 'marketplace', loadComponent: () => import('./features/marketplace/driver-marketplace.component').then(m => m.DriverMarketplaceComponent) },

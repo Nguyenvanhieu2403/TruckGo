@@ -18,6 +18,7 @@ public class MilestoneAttachment {
     @Id @Column(name = "attachment_id") private UUID attachmentId;
     @Column(name = "shipment_id", nullable = false) private UUID shipmentId;
     @Column(nullable = false) private String milestone;
+    @Column(name = "leg_id") private UUID legId;
 
     protected MilestoneAttachment() { }
 
@@ -27,6 +28,12 @@ public class MilestoneAttachment {
         this.attachmentId = attachmentId;
     }
 
+    public MilestoneAttachment(UUID shipmentId, Milestone milestone, UUID attachmentId, UUID legId) {
+        this(shipmentId, milestone, attachmentId);
+        this.legId = legId;
+    }
+
+    public UUID getLegId() { return legId; }
     public UUID getAttachmentId() { return attachmentId; }
     public UUID getShipmentId() { return shipmentId; }
     public Milestone getMilestone() { return Milestone.valueOf(milestone); }

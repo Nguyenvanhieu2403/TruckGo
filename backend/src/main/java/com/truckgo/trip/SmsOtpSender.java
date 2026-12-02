@@ -64,4 +64,17 @@ class SmsOtpSender implements OtpSender {
     }
 
     @Override public void revoke(UUID shipmentId) { inApp.revoke(shipmentId); }
+
+    @Override
+    public void sendForVehicle(UUID customerUserId, UUID shipmentId, UUID legId, String label, String code, Instant expiresAt) {
+        inApp.sendForVehicle(customerUserId, shipmentId, legId, label, code, expiresAt);
+        users.findById(customerUserId).map(u -> u.getPhone()).filter(p -> p != null).ifPresent(phone -> messages.sendAfterCommit(OutboundMessage.sms(phone,
+                "TruckGo: Ma nhan hang " + ascii(label) + " la " + code + ", hieu luc den " + TIME.format(expiresAt) + ". Chi dua ma cho tai xe xe nay khi da nhan du hang.", true)));
+    }
+
+    @Override public void revokeVehicle(UUID legId) { inApp.revokeVehicle(legId); }
+
+    private static String ascii(String s) {
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").replace('đ', 'd').replace('Đ', 'D');
+    }
 }
