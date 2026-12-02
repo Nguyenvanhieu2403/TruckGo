@@ -17,6 +17,7 @@ export const routes: Routes = [
   {
     path: '', component: AppShellComponent, canActivate: [authGuard],
     children: [
+      { path: 'payment/vnpay-return', loadComponent: () => import('./features/payments/vnpay-return.component').then(m => m.VnpayReturnComponent) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent) },
       {
         path: 'customer', canActivate: [roleGuard('CUSTOMER')],
@@ -64,6 +65,8 @@ export const routes: Routes = [
           { path: 'incidents', loadComponent: () => import('./features/admin/admin-incidents.component').then(m => m.AdminIncidentsComponent) },
           { path: 'incidents/:id', loadComponent: () => import('./features/admin/admin-incident-detail.component').then(m => m.AdminIncidentDetailComponent) },
           { path: 'disputes', loadComponent: () => import('./features/admin/admin-disputes.component').then(m => m.AdminDisputesComponent) },
+          { path: 'ratings', loadComponent: () => import('./features/admin/admin-ratings.component').then(m => m.AdminRatingsComponent) },
+          { path: 'services', loadComponent: () => import('./features/admin/admin-services.component').then(m => m.AdminServicesComponent) },
           { path: 'finance', loadComponent: () => import('./features/admin/admin-finance.component').then(m => m.AdminFinanceComponent) },
           { path: 'quotes', loadComponent: () => import('./features/pricing/admin-quotes.component').then(m => m.AdminQuotesComponent) },
         ],

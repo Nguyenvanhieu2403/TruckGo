@@ -626,4 +626,143 @@ class TripIntegrationTest extends IntegrationTestSupport {
         send(post("/api/v1/customer/shipments/" + other.id() + "/chat"), other.customer(), Map.of("body", "Còn đó không?"))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("CHAT_CLOSED"));
     }
+
+    // ------------------------------------------------------------------ Sprint 8: exceptions on the road
+
+    Trip inTransit(int deliveries) throws Exception {
+        Trip trip = assignedTrip(deliveries);
+        driverAction(trip, "arrived", Map.of()).andExpect(status().isOk());
+        driverAction(trip, "pickup", Map.of()).andExpect(status().isOk());
+        driverAction(trip, "start", Map.of()).andExpect(status().isOk());
+        return trip;
+    }
+
+    @Test void intermediateStopCanBeSkippedWithAReason() throws Exception {
+        Trip trip = inTransit(2);
+        JsonNode detail = data(send(get("/api/v1/driver/trips/" + trip.id()), trip.driver().session(), null));
+        String second = detail.at("/stops/1/stopId").asText();
+        String last = detail.at("/stops/2/stopId").asText();
+        driverAction(trip, "stops/" + last + "/skip", Map.of("reason", "RECEIVER_ABSENT")).andExpect(status().isConflict());
+        driverAction(trip, "stops/" + second + "/skip", Map.of()).andExpect(status().isBadRequest());
+        driverAction(trip, "stops/" + second + "/skip", Map.of("reason", "RECEIVER_ABSENT", "note", "Gọi 3 lần không nghe"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.nextAction").value("DELIVER"))
+                .andExpect(jsonPath("$.data.stops[1].status").value("SKIPPED")).andExpect(jsonPath("$.data.stops[1].skipReason").value("RECEIVER_ABSENT"));
+        assertThat(data(send(get("/api/v1/notifications?size=50"), trip.customer(), null)).get("items").findValuesAsText("title"))
+                .anyMatch(t -> t.contains("bỏ qua điểm dừng 2"));
+        driverAction(trip, "deliver", Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DELIVERED"));
+    }
+
+    @Test void failedDeliveryCanBeRetried() throws Exception {
+        Trip trip = inTransit(1);
+        String photo = uploadPhoto(trip, "FAILED_DELIVERY_PHOTO");
+        driverAction(trip, "delivery-failed", Map.of("reason", "RECEIVER_ABSENT", "note", "Nhà đóng cửa", "attachments", java.util.List.of(photo)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DELIVERY_FAILED"))
+                .andExpect(jsonPath("$.data.nextAction").value("AWAIT_DECISION")).andExpect(jsonPath("$.data.deliveryFailure.attempts").value(1));
+        driverAction(trip, "deliver", Map.of()).andExpect(status().isConflict());
+        send(post("/api/v1/customer/shipments/" + trip.id() + "/delivery-failure/decision"), customer(), Map.of("decision", "RETRY")).andExpect(status().isNotFound());
+        send(post("/api/v1/customer/shipments/" + trip.id() + "/delivery-failure/decision"), trip.customer(), Map.of("decision", "RETRY", "note", "Chiều 5h có người"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("IN_TRANSIT"));
+        driverAction(trip, "deliver", Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DELIVERED"));
+    }
+
+    @Test void returnedGoodsEndTheTripAndOpenPayment() throws Exception {
+        Trip trip = inTransit(1);
+        driverAction(trip, "delivery-failed", Map.of("reason", "RECEIVER_REFUSED")).andExpect(status().isOk());
+        send(post("/api/v1/admin/trips/" + trip.id() + "/delivery-failure/decision"), admin, Map.of("decision", "RETURN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("RETURNING"));
+        JsonNode detail = data(driverAction(trip, "returned", Map.of("note", "Đã giao lại kho")).andExpect(status().isOk()));
+        assertThat(detail.get("status").asText()).isEqualTo("RETURNED");
+        assertThat(detail.at("/milestones/returnedAt").isNull()).isFalse();
+        JsonNode payment = data(send(get("/api/v1/customer/shipments/" + trip.id() + "/payment"), trip.customer(), null).andExpect(status().isOk()));
+        assertThat(payment.get("status").asText()).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("select count(*) from shipment_assignments where shipment_id = ?::uuid and status = 'FINISHED'", Long.class, trip.id())).isEqualTo(1);
+    }
+
+    @Test void adminCancelsATripInProgressAndReleasesTheDriver() throws Exception {
+        Trip trip = inTransit(1);
+        send(post("/api/v1/shipments/" + trip.id() + "/cancel"), trip.customer(), Map.of("reason", "Đổi ý")).andExpect(status().isConflict());
+        send(post("/api/v1/admin/trips/" + trip.id() + "/cancel"), admin, Map.of("reason", "Khách yêu cầu dừng chuyến"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        assertThat(jdbc.queryForObject("select count(*) from shipment_assignments where shipment_id = ?::uuid and status = 'ACTIVE'", Long.class, trip.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from admin_audit_logs where action = 'SHIPMENT_CANCELLED_BY_ADMIN' and target_id = ?::uuid", Long.class, trip.id())).isEqualTo(1);
+        driverAction(trip, "deliver", Map.of()).andExpect(status().isNotFound());
+    }
+
+    @Test void adminHandsATripOverToAnotherDriver() throws Exception {
+        Trip trip = inTransit(1);
+        DriverFixture replacement = approvedDriver(admin, Map.of());
+        JsonNode candidates = data(send(get("/api/v1/admin/trips/" + trip.id() + "/handover-candidates"), admin, null).andExpect(status().isOk()));
+        assertThat(candidates.findValuesAsText("driverId")).contains(replacement.profileId()).doesNotContain(trip.driver().profileId());
+        send(post("/api/v1/admin/trips/" + trip.id() + "/handover"), admin,
+                Map.of("driverId", replacement.profileId(), "vehicleId", replacement.vehicleId(), "reason", "Xe hỏng máy"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("IN_TRANSIT"));
+        send(get("/api/v1/driver/trips/" + trip.id()), trip.driver().session(), null).andExpect(status().isNotFound());
+        send(post("/api/v1/driver/trips/" + trip.id() + "/deliver"), replacement.session(), Map.of())
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("DELIVERED"));
+    }
+
+    @Test void customerCanCancelAnAssignedOrderBeforeTheDriverArrives() throws Exception {
+        Trip trip = assignedTrip(1);
+        send(post("/api/v1/shipments/" + trip.id() + "/cancel"), trip.customer(), Map.of("reason", "Không cần nữa"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        assertThat(data(send(get("/api/v1/notifications?size=50"), trip.driver().session(), null)).get("items").findValuesAsText("type")).contains("ASSIGNMENT_RELEASED");
+    }
+
+    @Test void disputeIsResolvedWithARefundCappedAtThePaidAmount() throws Exception {
+        Trip trip = completed();
+        String driverPayment = "/api/v1/driver/trips/" + trip.id() + "/payment";
+        send(post(driverPayment + "/cash"), trip.driver().session(), null).andExpect(status().isOk());
+        String base = "/api/v1/customer/shipments/" + trip.id();
+        String photo = body(mvc.perform(multipart(base + "/disputes/photos").file(new MockMultipartFile("file", "vo.png", "image/png", ShipmentIntegrationTest.PNG))
+                .header("Authorization", bearer(trip.customer()))).andExpect(status().isCreated()).andReturn()).at("/data/id").asText();
+        JsonNode dispute = data(send(post(base + "/disputes"), trip.customer(),
+                Map.of("category", "DAMAGED_GOODS", "description", "Một máy giặt bị móp góc trái", "attachments", java.util.List.of(photo))).andExpect(status().isCreated()));
+        send(post(base + "/disputes"), trip.customer(), Map.of("category", "OTHER", "description", "Khiếu nại thứ hai cùng lúc")).andExpect(status().isConflict());
+        String disputeId = dispute.get("id").asText();
+        send(post("/api/v1/admin/disputes/" + disputeId + "/review"), admin, null).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("IN_REVIEW"));
+        JsonNode payment = data(send(get(base + "/payment"), trip.customer(), null));
+        java.math.BigDecimal amount = payment.get("amount").decimalValue();
+        send(post("/api/v1/admin/disputes/" + disputeId + "/resolve"), admin, Map.of("accepted", true, "resolution", "Hoàn tiền một phần",
+                "refund", Map.of("amount", amount.add(java.math.BigDecimal.ONE), "method", "BANK_TRANSFER", "reason", "Quá số đã trả"))).andExpect(status().isUnprocessableEntity());
+        send(post("/api/v1/admin/disputes/" + disputeId + "/resolve"), admin, Map.of("accepted", true, "resolution", "Hoàn 50.000 đ, tài xế chịu 20.000 đ",
+                "refund", Map.of("amount", 50000, "method", "BANK_TRANSFER", "reference", "FT-REF-1", "reason", "Hàng móp", "driverDeduction", 20000)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("RESOLVED")).andExpect(jsonPath("$.data.refundAmount").value(50000));
+        assertThat(data(send(get(base + "/refunds"), trip.customer(), null))).hasSize(1);
+        assertThat(data(send(get(base + "/payment"), trip.customer(), null)).get("refundedAmount").decimalValue()).isEqualByComparingTo("50000");
+        assertThat(jdbc.queryForObject("select amount from wallet_entries where driver_id = ?::uuid and entry_type = 'ADJUSTMENT'", java.math.BigDecimal.class,
+                trip.driver().profileId())).isEqualByComparingTo("-20000");
+    }
+
+    @Test void driverRatesTheCustomerAndAdminCanHideAReview() throws Exception {
+        Trip trip = completed();
+        String url = "/api/v1/driver/trips/" + trip.id() + "/customer-rating";
+        assertThat(data(send(get(url), trip.driver().session(), null)).get("canRate").asBoolean()).isTrue();
+        send(post(url), trip.driver().session(), Map.of("stars", 4, "comment", "Khách hợp tác tốt")).andExpect(status().isOk());
+        send(post(url), trip.driver().session(), Map.of("stars", 5)).andExpect(status().isConflict());
+        assertThat(data(send(get(url), trip.driver().session(), null)).at("/customer/count").asLong()).isEqualTo(1);
+
+        String ratingId = data(send(post("/api/v1/customer/shipments/" + trip.id() + "/ratings"), trip.customer(),
+                Map.of("driverId", trip.driver().profileId(), "stars", 1, "comment", "Nội dung không phù hợp"))).get("id").asText();
+        send(post("/api/v1/admin/ratings/" + ratingId + "/hide"), admin, Map.of("reason", "Ngôn từ xúc phạm")).andExpect(status().isOk());
+        JsonNode received = data(send(get("/api/v1/drivers/me/ratings"), trip.driver().session(), null));
+        assertThat(received.get("count").asLong()).isZero();
+        send(post("/api/v1/admin/ratings/" + ratingId + "/unhide"), admin, null).andExpect(status().isOk());
+        assertThat(data(send(get("/api/v1/drivers/me/ratings"), trip.driver().session(), null)).get("count").asLong()).isEqualTo(1);
+    }
+
+    @Test void chatImagesAreSharedWithParticipantsOnly() throws Exception {
+        Trip trip = assignedTrip(1);
+        JsonNode message = body(mvc.perform(multipart("/api/v1/customer/shipments/" + trip.id() + "/chat/images")
+                .file(new MockMultipartFile("file", "cong.png", "image/png", ShipmentIntegrationTest.PNG)).param("caption", "Cổng đây")
+                .header("Authorization", bearer(trip.customer()))).andExpect(status().isCreated()).andReturn()).get("data");
+        assertThat(message.get("body").asText()).isEqualTo("Cổng đây");
+        JsonNode seen = data(send(get("/api/v1/driver/trips/" + trip.id() + "/chat"), trip.driver().session(), null));
+        String imageUrl = seen.at("/messages/0/imageUrl").asText();
+        assertThat(imageUrl).startsWith("/api/v1/driver/trips/" + trip.id() + "/chat/images/");
+        mvc.perform(get(imageUrl).header("Authorization", bearer(trip.driver().session()))).andExpect(status().isOk());
+        Trip other = assignedTrip(1);
+        mvc.perform(get(imageUrl).header("Authorization", bearer(other.driver().session()))).andExpect(status().isNotFound());
+        // chat images do not show up among the order's photos
+        assertThat(data(send(get("/api/v1/shipments/" + trip.id() + "/attachments"), trip.customer(), null))).isEmpty();
+    }
 }

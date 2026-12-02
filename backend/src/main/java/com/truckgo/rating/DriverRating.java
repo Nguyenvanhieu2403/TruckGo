@@ -19,6 +19,17 @@ public class DriverRating {
     @Column(nullable = false, updatable = false) private int stars;
     @Column(updatable = false) private String comment;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    @Column(nullable = false) private boolean hidden;
+    @Column(name = "hidden_reason") private String hiddenReason;
+    @Column(name = "hidden_by") private UUID hiddenBy;
+    @Column(name = "hidden_at") private Instant hiddenAt;
+
+    /** Admin moderation: a hidden review is not shown to anyone but admins and does not count in averages. */
+    public void hide(String reason, UUID adminId, Instant now) { hidden = true; hiddenReason = reason; hiddenBy = adminId; hiddenAt = now; }
+    public void unhide() { hidden = false; hiddenReason = null; hiddenBy = null; hiddenAt = null; }
+    public boolean isHidden() { return hidden; }
+    public String getHiddenReason() { return hiddenReason; }
+    public Instant getHiddenAt() { return hiddenAt; }
 
     protected DriverRating() { }
 

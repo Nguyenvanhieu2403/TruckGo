@@ -208,6 +208,23 @@ public class PaymentService {
         return adminView(payment, shipment, users.findById(payment.getCustomerId()).orElse(null));
     }
 
+    /**
+     * Called by the online gateway integration after a verified successful callback. Idempotent: a payment already paid
+     * is left alone (returns false). Only PENDING payments are settled online.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public boolean markPaidOnline(UUID paymentId, String gatewayReference) {
+        ShipmentPayment payment = payments.findByIdForUpdate(paymentId).orElseThrow(PaymentService::noPayment);
+        if (payment.getStatus() == PaymentStatus.PAID) return false;
+        Shipment shipment = shipments.findById(payment.getShipmentId()).orElseThrow(PaymentService::noPayment);
+        payment.paidOnline(gatewayReference, clock.instant());
+        settle(payment, shipment, carriers(shipment), null, null);
+        notifications.notify(payment.getCustomerId(), NotificationType.PAYMENT_CONFIRMED, "Đã nhận thanh toán đơn " + shipment.getShipmentCode(),
+                "TruckGo đã nhận " + vnd(payment.getAmount()) + " thanh toán trực tuyến cho đơn " + shipment.getShipmentCode() + ".", "SHIPMENT", shipment.getId(),
+                "PAYMENT_CONFIRMED:" + payment.getId());
+        return true;
+    }
+
     /** An admin records cash the lead driver collected (e.g. the driver forgot to confirm in the app). */
     @Transactional
     public AdminPaymentView recordCash(UUID adminId, UUID paymentId) {

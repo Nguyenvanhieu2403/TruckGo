@@ -236,6 +236,19 @@ app:
     require-for-review: ${DOCUMENTS_REQUIRED_FOR_REVIEW:true}
     max-size: ${DOCUMENT_MAX_FILE_SIZE:5MB}
     avatar-max-size: ${AVATAR_MAX_FILE_SIZE:2MB}
+  payment:
+    online:
+      # none (no online payment) or vnpay. Sandbox credentials: https://sandbox.vnpayment.vn/devreg/
+      provider: ${ONLINE_PAYMENT_PROVIDER:none}
+      tmn-code: ${VNPAY_TMN_CODE:}
+      hash-secret: ${VNPAY_HASH_SECRET:}
+      pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      # Web page VNPay sends the customer back to (the app's /payment/vnpay-return route).
+      return-url: ${VNPAY_RETURN_URL:}
+      expire-after: ${VNPAY_EXPIRE_AFTER:15m}
+  disputes:
+    # Customers can complain about an order up to this long after it ended.
+    window: ${DISPUTE_WINDOW:30d}
   storage:
     # s3 (any S3-compatible service: AWS S3, MinIO, Cloudflare R2, DigitalOcean Spaces…), minio (alias) or none.
     # S3_* variables win; the older MINIO_* names still work.

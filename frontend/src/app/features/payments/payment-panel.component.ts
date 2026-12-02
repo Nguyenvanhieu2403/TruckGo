@@ -26,6 +26,10 @@ import { ToastService } from '../../shared/toast.service';
       </dl>
       @if (p.status === 'PENDING') {
         @if (p.rejectionReason) { <div class="alert alert-warn" style="margin-top:12px">Chuyển khoản trước chưa được xác nhận: {{ p.rejectionReason }}</div> }
+        @if (onlineEnabled()) {
+          <p style="margin:14px 0 6px"><strong>Thanh toán trực tuyến:</strong> thẻ ATM, thẻ quốc tế, QR ngân hàng qua VNPay.</p>
+          <button class="btn btn-primary" type="button" (click)="payOnline(p)" [disabled]="busy()">Thanh toán qua VNPay</button>
+        }
         <p style="margin:14px 0 6px"><strong>Trả tiền mặt:</strong> đưa tài xế {{ vnd(p.amount) }}; tài xế sẽ xác nhận trong ứng dụng.</p>
         @if (p.bank; as b) {
           <p style="margin:14px 0 6px"><strong>Hoặc chuyển khoản:</strong></p>
@@ -56,9 +60,19 @@ export class PaymentPanelComponent implements OnInit {
   protected readonly statusLabels = PAYMENT_STATUS_LABELS;
   protected readonly methodLabels = PAYMENT_METHOD_LABELS;
   protected readonly vnd = formatVnd;
+  protected readonly onlineEnabled = signal(false);
+
+  protected payOnline(p: Payment): void {
+    this.busy.set(true);
+    this.api.startOnline(p.shipmentId).subscribe({
+      next: r => { window.location.assign(r.redirectUrl); },
+      error: (e: unknown) => { this.busy.set(false); this.toast.error(toApiError(e).message); },
+    });
+  }
   protected reference = '';
 
   ngOnInit(): void {
+    this.api.onlineOptions().subscribe({ next: o => this.onlineEnabled.set(o.enabled), error: () => this.onlineEnabled.set(false) });
     this.api.customer(this.shipmentId()).subscribe({ next: p => this.payment.set(p), error: (e: unknown) => this.error.set(toApiError(e).message) });
   }
 

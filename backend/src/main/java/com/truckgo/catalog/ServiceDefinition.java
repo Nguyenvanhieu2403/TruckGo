@@ -51,4 +51,11 @@ public class ServiceDefinition implements CatalogEntry {
     public String getStopTypes() { return stopTypes; }
     @Override public boolean isActive() { return active; }
     @Override public void setActive(boolean active) { this.active = active; this.updatedAt = Instant.now(); }
+
+    /** ORDER: whole order only; STOP/BOTH need stopTypes (PICKUP, DELIVERY or ANY). */
+    public void changeScope(String appliesTo, String stopTypes) {
+        this.appliesTo = appliesTo;
+        this.stopTypes = "ORDER".equals(appliesTo) ? null : stopTypes;
+        this.updatedAt = Instant.now();
+    }
 }

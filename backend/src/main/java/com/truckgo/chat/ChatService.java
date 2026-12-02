@@ -47,7 +47,8 @@ public class ChatService {
     static final int PAGE = 200;
     private static final Set<ShipmentStatus> NEVER = EnumSet.of(ShipmentStatus.DRAFT, ShipmentStatus.CANCELLED, ShipmentStatus.EXPIRED);
 
-    public record MessageView(UUID id, String senderRole, String senderName, boolean mine, String body, Instant createdAt) { }
+    /** imageUrl: relative API path of an attached image (null for text-only messages). */
+    public record MessageView(UUID id, String senderRole, String senderName, boolean mine, String body, Instant createdAt, String imageUrl) { }
 
     public record ChatView(UUID shipmentId, String shipmentCode, boolean writable, String closedReason, long unread, List<MessageView> messages) { }
 
@@ -60,6 +61,11 @@ public class ChatService {
     private final JdbcTemplate jdbc;
     private final ChatProperties properties;
     private final Clock clock;
+
+    private com.truckgo.notification.NotificationStreamHub streamHub;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStreamHub(com.truckgo.notification.NotificationStreamHub streamHub) { this.streamHub = streamHub; }
 
     public ChatService(ShipmentMessageRepository messages, ShipmentRepository shipments, ShipmentAssignmentRepository assignments, DriverProfileRepository drivers,
                        UserRepository users, NotificationService notifications, JdbcTemplate jdbc, ChatProperties properties, Clock clock) {
@@ -83,21 +89,30 @@ public class ChatService {
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         List<MessageView> list = latest.stream().map(m -> new MessageView(m.getId(), m.getSenderRole(),
                 senders.containsKey(m.getSenderUserId()) ? senders.get(m.getSenderUserId()).getFullName() : null,
-                m.getSenderUserId().equals(userId), m.getBody(), m.getCreatedAt())).toList();
+                m.getSenderUserId().equals(userId), m.getBody(), m.getCreatedAt(), imageUrl(role, shipmentId, m.getAttachmentId()))).toList();
         String closed = closedReason(shipment);
         long unread = role == UserRole.ADMIN ? 0 : messages.countFromOthersSince(shipmentId, userId, lastRead(shipmentId, userId));
         return new ChatView(shipmentId, shipment.getShipmentCode(), role != UserRole.ADMIN && closed == null, closed, unread, list);
     }
 
     @Transactional
-    public MessageView send(UUID userId, UserRole role, UUID shipmentId, String text) {
+    public MessageView send(UUID userId, UserRole role, UUID shipmentId, String text) { return send(userId, role, shipmentId, text, null); }
+
+    /** Checks done before an image is uploaded (and again when the message is saved). */
+    public void requireWritable(UUID userId, UserRole role, UUID shipmentId) {
         if (role == UserRole.ADMIN) throw new ResourceNotFoundException("Không tìm thấy cuộc trò chuyện");
         Shipment shipment = require(userId, role, shipmentId);
         String closed = closedReason(shipment);
         if (closed != null) throw BusinessRuleException.conflict("CHAT_CLOSED", CLOSED_NOT_STARTED.equals(closed)
                 ? "Chỉ nhắn tin được khi đơn đã có tài xế" : "Cuộc trò chuyện của đơn này đã đóng");
+    }
+
+    @Transactional
+    public MessageView send(UUID userId, UserRole role, UUID shipmentId, String text, UUID attachmentId) {
+        requireWritable(userId, role, shipmentId);
+        Shipment shipment = shipments.findById(shipmentId).orElseThrow(ChatService::notFound);
         String body = text == null ? "" : text.strip();
-        if (body.isEmpty() || body.length() > 1000)
+        if ((body.isEmpty() && attachmentId == null) || body.length() > 1000)
             throw new BusinessRuleException(org.springframework.http.HttpStatus.BAD_REQUEST, "INVALID_MESSAGE", "Tin nhắn dài 1–1000 ký tự");
         Instant now = clock.instant();
         if (messages.countBySenderUserIdAndCreatedAtAfter(userId, now.minusSeconds(60)) >= properties.maxMessagesPerMinute())
@@ -108,14 +123,38 @@ public class ChatService {
         // Only the first unread message of a burst raises a notification, so a conversation does not flood the bell.
         Set<UUID> notify = recipients.stream().filter(r -> messages.countFromOthersSince(shipmentId, r, lastRead(shipmentId, r)) == 0)
                 .collect(Collectors.toSet());
-        ShipmentMessage message = messages.saveAndFlush(new ShipmentMessage(shipmentId, userId, role.name(), body, now));
+        ShipmentMessage message = messages.saveAndFlush(new ShipmentMessage(shipmentId, userId, role.name(), body, now, attachmentId));
         markRead(shipmentId, userId, now);
         String sender = users.findById(userId).map(User::getFullName).orElse(role == UserRole.CUSTOMER ? "Khách hàng" : "Tài xế");
-        String preview = body.length() > 120 ? body.substring(0, 120) + "…" : body;
+        String preview = body.isEmpty() ? "[Ảnh]" : body.length() > 120 ? body.substring(0, 120) + "…" : body;
         for (UUID recipient : notify)
             notifications.notify(recipient, NotificationType.CHAT_MESSAGE, "Tin nhắn mới đơn " + shipment.getShipmentCode(), sender + ": " + preview,
                     "SHIPMENT", shipmentId, "CHAT_MESSAGE:" + message.getId());
-        return new MessageView(message.getId(), message.getSenderRole(), sender, true, message.getBody(), message.getCreatedAt());
+        // Realtime refresh for open chat panels (every participant, including the sender's other devices).
+        if (streamHub != null) {
+            Set<UUID> everyone = new LinkedHashSet<>(recipients);
+            everyone.add(userId);
+            streamHub.publishSignalAfterCommit(everyone, "chat", Map.of("shipmentId", shipmentId.toString(), "messageId", message.getId().toString()));
+        }
+        return new MessageView(message.getId(), message.getSenderRole(), sender, true, message.getBody(), message.getCreatedAt(), imageUrl(role, shipmentId, attachmentId));
+    }
+
+    private static String imageUrl(UserRole role, UUID shipmentId, UUID attachmentId) {
+        if (attachmentId == null) return null;
+        String base = switch (role) {
+            case CUSTOMER -> "/api/v1/customer/shipments/";
+            case DRIVER -> "/api/v1/driver/trips/";
+            case ADMIN -> "/api/v1/admin/shipments/";
+        };
+        return base + shipmentId + "/chat/images/" + attachmentId;
+    }
+
+    /** An image of this order's chat, for a participant (or an admin). */
+    @Transactional(readOnly = true)
+    public UUID requireChatImage(UUID userId, UserRole role, UUID shipmentId, UUID attachmentId) {
+        require(userId, role, shipmentId);
+        if (!messages.existsByShipmentIdAndAttachmentId(shipmentId, attachmentId)) throw notFound();
+        return attachmentId;
     }
 
     @Transactional

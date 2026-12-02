@@ -14,7 +14,19 @@ export class NotificationStreamClient {
   private readonly auth = inject(AuthService);
 
   connect(onStatus: (s: StreamStatus) => void, lastEventId: () => string | null): Observable<AppNotification> {
-    return new Observable<AppNotification>(subscriber => {
+    return this.open<AppNotification>(onStatus, lastEventId, parseNotification);
+  }
+
+  /**
+   * Non-stored realtime signals of one type (e.g. "chat") from the same stream. Best effort: callers keep polling.
+   * Opens its own connection; no replay.
+   */
+  signals<T = unknown>(type: string): Observable<T> {
+    return this.open<T>(() => undefined, () => null, block => parseSignal<T>(block, type));
+  }
+
+  private open<T>(onStatus: (s: StreamStatus) => void, lastEventId: () => string | null, parse: (block: string) => T | null): Observable<T> {
+    return new Observable<T>(subscriber => {
       let stopped = false;
       let controller: AbortController | null = null;
       let attempt = 0;
@@ -49,7 +61,7 @@ export class NotificationStreamClient {
             buffer += value;
             let split: number;
             while ((split = buffer.indexOf('\n\n')) >= 0) {
-              const n = parseNotification(buffer.slice(0, split));
+              const n = parse(buffer.slice(0, split));
               buffer = buffer.slice(split + 2);
               if (n) subscriber.next(n);
             }
@@ -85,4 +97,17 @@ export function parseNotification(block: string): AppNotification | null {
     const n = JSON.parse(data.join('\n')) as AppNotification;
     return n && typeof n.id === 'string' ? n : null;
   } catch { return null; }
+}
+
+/** One SSE block of the given event type, its JSON data parsed; anything else yields null. */
+export function parseSignal<T>(block: string, wanted: string): T | null {
+  let type: string | null = null;
+  const data: string[] = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith(':')) continue;
+    if (line.startsWith('event:')) type = line.slice(6).trim();
+    else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+  }
+  if (type !== wanted || data.length === 0) return null;
+  try { return JSON.parse(data.join('\n')) as T; } catch { return null; }
 }

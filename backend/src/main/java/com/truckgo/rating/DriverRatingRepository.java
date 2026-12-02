@@ -18,6 +18,12 @@ public interface DriverRatingRepository extends JpaRepository<DriverRating, UUID
 
     Page<DriverRating> findByDriverIdOrderByCreatedAtDesc(UUID driverId, Pageable pageable);
 
-    @Query("select new com.truckgo.rating.RatingSummary(r.driverId, count(r), avg(r.stars)) from DriverRating r where r.driverId in :ids group by r.driverId")
+    Page<DriverRating> findByDriverIdAndHiddenFalseOrderByCreatedAtDesc(UUID driverId, Pageable pageable);
+
+    Page<DriverRating> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    Page<DriverRating> findByStarsLessThanEqualOrderByCreatedAtDesc(int stars, Pageable pageable);
+
+    @Query("select new com.truckgo.rating.RatingSummary(r.driverId, count(r), avg(r.stars)) from DriverRating r where r.driverId in :ids and r.hidden = false group by r.driverId")
     List<RatingSummary> summaries(@Param("ids") Collection<UUID> driverIds);
 }
