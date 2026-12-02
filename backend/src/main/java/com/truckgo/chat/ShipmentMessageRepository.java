@@ -18,4 +18,6 @@ public interface ShipmentMessageRepository extends JpaRepository<ShipmentMessage
     /** Messages from other people the user has not read yet (all of them when the user never opened the chat). */
     @Query("select count(m) from ShipmentMessage m where m.shipmentId = :shipmentId and m.senderUserId <> :userId and m.createdAt > :since")
     long countFromOthersSince(@Param("shipmentId") UUID shipmentId, @Param("userId") UUID userId, @Param("since") Instant since);
+
+    boolean existsByShipmentIdAndAttachmentId(UUID shipmentId, UUID attachmentId);
 }

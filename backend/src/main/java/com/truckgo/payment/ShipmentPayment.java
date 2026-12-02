@@ -72,6 +72,15 @@ public class ShipmentPayment {
         updatedAt = now;
     }
 
+    public void paidOnline(String gatewayReference, Instant now) {
+        status = PaymentStatus.PAID;
+        method = PaymentMethod.ONLINE;
+        transferReference = gatewayReference;
+        rejectionReason = null;
+        paidAt = now;
+        updatedAt = now;
+    }
+
     public void paidInCash(UUID driverId, UUID confirmedByUserId, Instant now) {
         status = PaymentStatus.PAID;
         method = PaymentMethod.CASH;

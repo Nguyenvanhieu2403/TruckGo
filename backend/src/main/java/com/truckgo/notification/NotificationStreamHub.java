@@ -76,10 +76,46 @@ public class NotificationStreamHub implements MessageListener {
         }
     }
 
+    /**
+     * A lightweight, non-stored event (e.g. "chat": a new message on an order) pushed to the given users' streams after
+     * commit, so open screens can refresh at once. Clients must still be correct without it (they poll as a fallback).
+     */
+    public void publishSignalAfterCommit(java.util.Collection<UUID> userIds, String type, Map<String, ?> data) {
+        if (userIds.isEmpty()) return;
+        List<String> ids = userIds.stream().map(UUID::toString).toList();
+        Runnable publish = () -> {
+            try {
+                redis.convertAndSend(CHANNEL, json.writeValueAsString(Map.of("signal", type, "userIds", ids, "data", data)));
+            } catch (Exception ex) {
+                log.warn("Signal push via Redis failed, delivering locally only: {}", ex.getClass().getSimpleName());
+                userIds.forEach(u -> deliverSignal(u, type, json.valueToTree(data)));
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { publish.run(); }
+            });
+        } else {
+            publish.run();
+        }
+    }
+
+    void deliverSignal(UUID userId, String type, JsonNode data) {
+        Set<SseEmitter> set = streams.get(userId);
+        if (set == null) return;
+        set.forEach(e -> send(e, type, data, null));
+    }
+
     @Override
     public void onMessage(Message message, byte[] pattern) {
         try {
             JsonNode node = json.readTree(message.getBody());
+            if (node.hasNonNull("signal")) {
+                String type = node.get("signal").asText();
+                if (!type.matches("[a-z]{1,20}")) return;
+                for (JsonNode id : node.get("userIds")) deliverSignal(UUID.fromString(id.asText()), type, node.get("data"));
+                return;
+            }
             deliver(UUID.fromString(node.get("userId").asText()), node.get("notification"));
         } catch (Exception ex) {
             log.warn("Ignoring malformed notification event: {}", ex.getClass().getSimpleName());

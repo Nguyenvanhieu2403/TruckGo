@@ -17,6 +17,7 @@ import { GpsPanelComponent } from './gps-panel.component';
 import { NEXT_ACTION_HINTS, NEXT_ACTION_LABELS, directionsLink, telLink } from './trip-labels';
 import { DriverPaymentPanelComponent } from '../payments/driver-payment-panel.component';
 import { ChatPanelComponent } from '../chat/chat-panel.component';
+import { CustomerRatingPanelComponent } from '../ratings/customer-rating-panel.component';
 
 const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start' | 'deliver'>> = {
   ARRIVE_PICKUP: 'arrived', CONFIRM_PICKUP: 'pickup', START_TRIP: 'start', DELIVER: 'deliver',
@@ -26,7 +27,7 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
 @Component({
   selector: 'app-driver-trip-detail',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, FormsModule, RouterLink, ShipmentStatusBadgeComponent, ConfirmDialogComponent, PhotoStripComponent, GpsPanelComponent, DriverPaymentPanelComponent, ChatPanelComponent],
+  imports: [CustomerRatingPanelComponent, DatePipe, DecimalPipe, FormsModule, RouterLink, ShipmentStatusBadgeComponent, ConfirmDialogComponent, PhotoStripComponent, GpsPanelComponent, DriverPaymentPanelComponent, ChatPanelComponent],
   template: `
   <main class="container">
     <a routerLink="/driver/trips" class="kicker">← Chuyến của tôi</a>
@@ -38,7 +39,7 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
           <a class="btn btn-ghost" [routerLink]="['/driver/trips', t.id, 'incidents']">Sự cố@if (t.openIncidents) { ({{ t.openIncidents }}) }</a></div></div>
       @if (t.awaitingCustomerConfirmation) { <div class="alert alert-info">Đã giao hàng. Đang chờ khách hàng xác nhận bằng mã OTP.</div> }
       @if (t.status === 'COMPLETED') { <div class="alert alert-success">Chuyến đã hoàn thành lúc {{ t.milestones.completedAt | date: 'HH:mm dd/MM/yyyy' }}.</div>
-        <app-driver-payment-panel [shipmentId]="t.id" /> }
+        <app-driver-payment-panel [shipmentId]="t.id" /> <app-customer-rating-panel [shipmentId]="t.id" /> }
 
       @if (t.deliveryFailure && (t.status === 'DELIVERY_FAILED' || t.status === 'RETURNING')) {
         <div class="alert alert-warn" role="status">Giao không thành công ({{ failureLabels[t.deliveryFailure.reason] }}) lúc {{ t.deliveryFailure.failedAt | date: 'HH:mm dd/MM' }}.

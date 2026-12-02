@@ -18,8 +18,16 @@ public class ShipmentMessage {
     @Column(name = "sender_role", nullable = false, updatable = false) private String senderRole;
     @Column(nullable = false, updatable = false) private String body;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    @Column(name = "attachment_id", updatable = false) private UUID attachmentId;
 
     protected ShipmentMessage() { }
+
+    public ShipmentMessage(UUID shipmentId, UUID senderUserId, String senderRole, String body, Instant createdAt, UUID attachmentId) {
+        this(shipmentId, senderUserId, senderRole, body, createdAt);
+        this.attachmentId = attachmentId;
+    }
+
+    public UUID getAttachmentId() { return attachmentId; }
 
     public ShipmentMessage(UUID shipmentId, UUID senderUserId, String senderRole, String body, Instant createdAt) {
         this.id = UUID.randomUUID();

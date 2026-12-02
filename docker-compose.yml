@@ -116,6 +116,12 @@ services:
       SMS_TYPE: ${SMS_TYPE:-2}
       SMS_SANDBOX: ${SMS_SANDBOX:-false}
       DOCUMENTS_REQUIRED_FOR_REVIEW: ${DOCUMENTS_REQUIRED_FOR_REVIEW:-true}
+      ONLINE_PAYMENT_PROVIDER: ${ONLINE_PAYMENT_PROVIDER:-none}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-}
+      DISPUTE_WINDOW: ${DISPUTE_WINDOW:-30d}
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
       # Defaults point at the bundled MinIO. To use AWS S3 / R2 / Spaces, set S3_ENDPOINT, S3_REGION, S3_BUCKET,
       # S3_ACCESS_KEY, S3_SECRET_KEY (and S3_PATH_STYLE=false for AWS) in .env; the MinIO services can then be dropped.

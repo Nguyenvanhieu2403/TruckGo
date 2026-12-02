@@ -134,7 +134,7 @@ public class RatingService {
     public DriverRatingsView received(UUID driverUserId, int page, int size) {
         DriverProfile driver = drivers.findByUserId(driverUserId).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ tài xế"));
         RatingSummary summary = summary(driver.getId());
-        Page<DriverRating> result = ratings.findByDriverIdOrderByCreatedAtDesc(driver.getId(), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
+        Page<DriverRating> result = ratings.findByDriverIdAndHiddenFalseOrderByCreatedAtDesc(driver.getId(), PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100)));
         Map<UUID, String> codes = shipments.findAllById(result.getContent().stream().map(DriverRating::getShipmentId).collect(Collectors.toSet())).stream()
                 .collect(Collectors.toMap(Shipment::getId, Shipment::getShipmentCode));
         List<ReceivedRating> items = result.getContent().stream()

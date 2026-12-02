@@ -61,7 +61,7 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "Đăng xuất", description = "Thu hồi phiên refresh hiện tại và xóa cookie. Access token đã cấp vẫn hợp lệ tới khi hết hạn (tối đa 15 phút).")
+    @Operation(summary = "Đăng xuất", description = "Thu hồi phiên refresh hiện tại và xóa cookie. Access token của phiên này bị từ chối ngay (Sprint 8).")
     public ResponseEntity<ApiResponse<Void>> logout(HttpServletRequest request) {
         cookies.verifyRequestOrigin(request);
         auth.logout(cookies.read(request));

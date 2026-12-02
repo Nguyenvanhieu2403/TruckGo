@@ -82,6 +82,34 @@ public class CatalogService {
 
     public void evictCache() { cache.evictAll(); }
 
+    public record AdminServiceView(String code, String name, String group, String valueType, boolean active, String appliesTo, String stopTypes, int sortOrder) { }
+
+    /** Every service definition, active or not, for the admin catalog screen. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<AdminServiceView> adminServices() {
+        return services.findAll().stream().sorted(java.util.Comparator.comparingInt(ServiceDefinition::getSortOrder))
+                .map(d -> new AdminServiceView(d.getCode(), d.getName(), d.getGroupCode(), d.getValueType().name(), d.isActive(), d.getAppliesTo(), d.getStopTypes(), d.getSortOrder()))
+                .toList();
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void changeServiceScope(String code, String appliesTo, String stopTypes) {
+        if (!List.of("ORDER", "STOP", "BOTH").contains(appliesTo))
+            throw com.truckgo.common.exception.FieldErrorException.invalid("appliesTo", "Phạm vi phải là ORDER, STOP hoặc BOTH");
+        if (!"ORDER".equals(appliesTo) && (stopTypes == null || !List.of("PICKUP", "DELIVERY", "ANY").contains(stopTypes)))
+            throw com.truckgo.common.exception.FieldErrorException.invalid("stopTypes", "Chọn điểm áp dụng: PICKUP, DELIVERY hoặc ANY");
+        ServiceDefinition d = services.findById(code.toUpperCase(Locale.ROOT)).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy dịch vụ"));
+        d.changeScope(appliesTo, stopTypes);
+        services.flush();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { cache.evictAll(); }
+            });
+        } else {
+            cache.evictAll();
+        }
+    }
+
     private JpaRepository<? extends CatalogEntry, String> repository(Catalog catalog) {
         return switch (catalog) {
             case ITEM_CATEGORIES -> categories;

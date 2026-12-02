@@ -4,7 +4,7 @@ import { Observable, map } from 'rxjs';
 import { API_BASE, ApiResponse, PageResponse } from '../api.service';
 
 export type PaymentStatus = 'PENDING' | 'AWAITING_CONFIRMATION' | 'PAID';
-export type PaymentMethod = 'CASH' | 'BANK_TRANSFER';
+export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'ONLINE';
 export type PayoutStatus = 'REQUESTED' | 'PAID' | 'REJECTED' | 'CANCELLED';
 export type WalletEntryType = 'EARNING' | 'CASH_COLLECTED' | 'PAYOUT' | 'DEPOSIT' | 'ADJUSTMENT';
 
@@ -39,7 +39,7 @@ export interface FinanceSummary {
 export interface DriverBalance { driverId: string; fullName: string | null; phone: string | null; balance: number; lastEntryAt: string | null; }
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { PENDING: 'Chưa thanh toán', AWAITING_CONFIRMATION: 'Chờ xác nhận chuyển khoản', PAID: 'Đã thanh toán' };
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản' };
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản', ONLINE: 'Trực tuyến (VNPay)' };
 export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = { REQUESTED: 'Chờ xử lý', PAID: 'Đã chi trả', REJECTED: 'Bị từ chối', CANCELLED: 'Đã hủy' };
 export const WALLET_ENTRY_LABELS: Record<WalletEntryType, string> = {
   EARNING: 'Thu nhập chuyến', CASH_COLLECTED: 'Tiền mặt đã thu hộ', PAYOUT: 'Chi trả về tài khoản', DEPOSIT: 'Nộp tiền cho TruckGo', ADJUSTMENT: 'Điều chỉnh',
@@ -57,6 +57,15 @@ export class PaymentApi {
   private readonly http = inject(HttpClient);
 
   customer(shipmentId: string): Observable<Payment> { return unwrap(this.http.get<ApiResponse<Payment>>(`${API_BASE}/customer/shipments/${shipmentId}/payment`)); }
+  onlineOptions(): Observable<{ enabled: boolean; provider: string | null }> {
+    return unwrap(this.http.get<ApiResponse<{ enabled: boolean; provider: string | null }>>(`${API_BASE}/payments/online/options`));
+  }
+  startOnline(shipmentId: string): Observable<{ redirectUrl: string; txnRef: string }> {
+    return unwrap(this.http.post<ApiResponse<{ redirectUrl: string; txnRef: string }>>(`${API_BASE}/customer/shipments/${shipmentId}/payment/online`, null));
+  }
+  vnpayReturn(query: string): Observable<{ code: string; message: string; paid: boolean; shipmentId: string | null }> {
+    return unwrap(this.http.get<ApiResponse<{ code: string; message: string; paid: boolean; shipmentId: string | null }>>(`${API_BASE}/payments/vnpay/return${query}`));
+  }
   reportTransfer(shipmentId: string, reference: string): Observable<Payment> {
     return unwrap(this.http.post<ApiResponse<Payment>>(`${API_BASE}/customer/shipments/${shipmentId}/payment/transfer`, { reference }));
   }

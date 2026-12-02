@@ -29,6 +29,21 @@ public class AdminCatalogController {
 
     public AdminCatalogController(CatalogService catalogs) { this.catalogs = catalogs; }
 
+    public record ScopeRequest(@NotNull(message = "Vui lòng chọn phạm vi") String appliesTo, String stopTypes) { }
+
+    @org.springframework.web.bind.annotation.GetMapping("/shipment-services")
+    @Operation(summary = "Tất cả dịch vụ (kể cả đang tắt) với phạm vi áp dụng")
+    public ApiResponse<java.util.List<CatalogService.AdminServiceView>> services(HttpServletRequest request) {
+        return ApiResponse.success("Request completed successfully", catalogs.adminServices(), request.getRequestURI());
+    }
+
+    @PatchMapping("/shipment-services/{code}/scope")
+    @Operation(summary = "Đổi phạm vi dịch vụ", description = "appliesTo: ORDER (cả đơn), STOP (từng điểm dừng) hoặc BOTH; stopTypes: PICKUP, DELIVERY hoặc ANY.")
+    public ApiResponse<Void> scope(@PathVariable String code, @Valid @RequestBody ScopeRequest body, HttpServletRequest request) {
+        catalogs.changeServiceScope(code, body.appliesTo(), body.stopTypes());
+        return ApiResponse.success("Catalog updated", null, request.getRequestURI());
+    }
+
     @PatchMapping("/{catalog}/{code}")
     @Operation(summary = "Bật/tắt một mục danh mục", description = "catalog: item-categories, vehicle-types, vehicle-body-types, shipment-services. Cache được xóa sau khi lưu.")
     public ApiResponse<Void> setActive(@PathVariable String catalog, @PathVariable String code, @Valid @RequestBody ActivationRequest body, HttpServletRequest request) {
