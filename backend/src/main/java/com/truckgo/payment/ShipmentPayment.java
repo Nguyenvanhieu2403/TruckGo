@@ -23,6 +23,8 @@ public class ShipmentPayment {
     @Column(nullable = false, updatable = false) private BigDecimal amount;
     @Column(name = "commission_rate", nullable = false, updatable = false) private BigDecimal commissionRate;
     @Column(name = "commission_amount", nullable = false, updatable = false) private BigDecimal commissionAmount;
+    @Column(name = "commission_rule_id", updatable = false) private UUID commissionRuleId;
+    @Enumerated(EnumType.STRING) @Column(name = "split_mode", nullable = false, updatable = false) private FinanceProperties.SplitMode splitMode = FinanceProperties.SplitMode.EQUAL;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private PaymentStatus status;
     @Enumerated(EnumType.STRING) private PaymentMethod method;
     @Column(name = "transfer_reference") private String transferReference;
@@ -47,6 +49,12 @@ public class ShipmentPayment {
         this.status = PaymentStatus.PENDING;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    public ShipmentPayment(UUID shipmentId, UUID customerId, BigDecimal price, CommissionPolicy.Resolved commission, FinanceProperties.SplitMode splitMode, Instant now) {
+        this(shipmentId, customerId, price, commission.rate(), now);
+        this.commissionRuleId = commission.ruleId();
+        this.splitMode = splitMode;
     }
 
     public void reportTransfer(String reference, Instant now) {
@@ -97,6 +105,8 @@ public class ShipmentPayment {
     public UUID getCustomerId() { return customerId; }
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getCommissionRate() { return commissionRate; }
+    public UUID getCommissionRuleId() { return commissionRuleId; }
+    public FinanceProperties.SplitMode getSplitMode() { return splitMode; }
     public BigDecimal getCommissionAmount() { return commissionAmount; }
     public PaymentStatus getStatus() { return status; }
     public PaymentMethod getMethod() { return method; }

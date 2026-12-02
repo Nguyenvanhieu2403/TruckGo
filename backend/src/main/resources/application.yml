@@ -292,6 +292,8 @@ app:
     bank-account-number: ${PLATFORM_BANK_ACCOUNT_NUMBER:}
     bank-account-holder: ${PLATFORM_BANK_ACCOUNT_HOLDER:}
     transfer-prefix: ${PLATFORM_TRANSFER_PREFIX:TRUCKGO}
+    # Multi-vehicle orders: EQUAL share per vehicle, or PAYLOAD (proportional to each vehicle's max payload).
+    split-mode: ${EARNING_SPLIT_MODE:PAYLOAD}
   chat:
     # Messages stay writable this long after an order is completed.
     open-after-completion: ${CHAT_OPEN_AFTER_COMPLETION:7d}

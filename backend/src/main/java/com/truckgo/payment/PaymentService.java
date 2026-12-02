@@ -65,6 +65,14 @@ public class PaymentService {
     private final FinanceProperties properties;
     private final Clock clock;
     private PaymentRefundRepository refunds;
+    private CommissionPolicy commissionPolicy;
+    private com.truckgo.vehicle.VehicleRepository vehicles;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCommissionPolicy(CommissionPolicy commissionPolicy) { this.commissionPolicy = commissionPolicy; }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setVehicles(com.truckgo.vehicle.VehicleRepository vehicles) { this.vehicles = vehicles; }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setRefunds(PaymentRefundRepository refunds) { this.refunds = refunds; }
@@ -103,7 +111,9 @@ public class PaymentService {
             log.warn("Completed shipment {} has no agreed price; no payment opened", shipmentId);
             return Optional.empty();
         }
-        ShipmentPayment payment = payments.saveAndFlush(new ShipmentPayment(shipmentId, shipment.getCustomerId(), price, properties.commissionRate(), clock.instant()));
+        CommissionPolicy.Resolved commission = commissionPolicy != null ? commissionPolicy.resolve(shipment) : new CommissionPolicy.Resolved(properties.commissionRate(), null);
+        FinanceProperties.SplitMode mode = shipment.getVehicleCount() > 1 ? properties.splitMode() : FinanceProperties.SplitMode.EQUAL;
+        ShipmentPayment payment = payments.saveAndFlush(new ShipmentPayment(shipmentId, shipment.getCustomerId(), price, commission, mode, clock.instant()));
         notifications.notify(shipment.getCustomerId(), NotificationType.PAYMENT_DUE, "Thanh toán đơn " + shipment.getShipmentCode(),
                 "Đơn " + shipment.getShipmentCode() + " đã hoàn thành. Số tiền cần thanh toán: " + vnd(payment.getAmount())
                         + ". Bạn có thể trả tiền mặt cho tài xế hoặc chuyển khoản.", "SHIPMENT", shipmentId, "PAYMENT_DUE:" + payment.getId());
@@ -249,7 +259,7 @@ public class PaymentService {
         payments.flush();
         Instant now = clock.instant();
         String code = shipment.getShipmentCode();
-        for (Settlement.Share share : Settlement.split(payment.getAmount(), payment.getCommissionAmount(), carriers)) {
+        for (Settlement.Share share : shares(payment, shipment, carriers)) {
             if (share.earning().signum() > 0)
                 ledger.save(new WalletEntry(share.driverId(), WalletEntryType.EARNING, share.earning(), shipment.getId(), null,
                         "Thu nhập đơn " + code + " (hoa hồng " + vnd(share.commission()) + ")", actor, now));
@@ -259,6 +269,25 @@ public class PaymentService {
                     "Thu tiền mặt đơn " + code, actor, now));
         ledger.flush();
         log.info("Payment settled payment={} shipment={} method={} drivers={}", payment.getId(), shipment.getId(), payment.getMethod(), carriers.size());
+    }
+
+    /**
+     * Each carrier's share. PAYLOAD payments weight every driver by the max payload of the vehicle they drove on this
+     * order (lead: the order's vehicle; others: their assignment's vehicle); anything unknown falls back to equal shares.
+     */
+    List<Settlement.Share> shares(ShipmentPayment payment, Shipment shipment, List<UUID> carriers) {
+        if (payment.getSplitMode() != FinanceProperties.SplitMode.PAYLOAD || carriers.size() < 2 || vehicles == null)
+            return Settlement.split(payment.getAmount(), payment.getCommissionAmount(), carriers);
+        Map<UUID, UUID> vehicleOf = new java.util.HashMap<>();
+        for (ShipmentAssignment a : assignments.findByShipmentIdAndStatusOrderBySlotNoAsc(shipment.getId(), AssignmentStatus.FINISHED))
+            vehicleOf.putIfAbsent(a.getDriverId(), a.getVehicleId());
+        if (shipment.getAssignedDriverId() != null && shipment.getAssignedVehicleId() != null)
+            vehicleOf.put(shipment.getAssignedDriverId(), shipment.getAssignedVehicleId());
+        Map<UUID, Integer> payload = vehicles.findAllById(vehicleOf.values()).stream()
+                .filter(v -> v.getMaxPayloadKg() != null)
+                .collect(Collectors.toMap(com.truckgo.vehicle.Vehicle::getId, com.truckgo.vehicle.Vehicle::getMaxPayloadKg));
+        List<Integer> weights = carriers.stream().map(d -> vehicleOf.containsKey(d) ? payload.get(vehicleOf.get(d)) : null).toList();
+        return Settlement.splitWeighted(payment.getAmount(), payment.getCommissionAmount(), carriers, weights);
     }
 
     /** Drivers who carried the order, lead first; falls back to the lead assignment for orders without assignment rows. */
@@ -294,7 +323,7 @@ public class PaymentService {
     }
 
     private DriverPaymentView driverView(ShipmentPayment p, Shipment s, UUID driverId, List<UUID> carriers) {
-        Settlement.Share mine = Settlement.split(p.getAmount(), p.getCommissionAmount(), carriers).stream()
+        Settlement.Share mine = shares(p, s, carriers).stream()
                 .filter(x -> x.driverId().equals(driverId)).findFirst().orElseThrow();
         boolean lead = driverId.equals(s.getAssignedDriverId());
         return new DriverPaymentView(p.getId(), p.getShipmentId(), s.getShipmentCode(), p.getAmount(), p.getStatus(), p.getMethod(), p.getPaidAt(),

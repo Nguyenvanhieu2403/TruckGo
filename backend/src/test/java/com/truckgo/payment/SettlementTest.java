@@ -55,8 +55,8 @@ class SettlementTest {
     }
 
     @Test void commissionRateMustBeAFraction() {
-        assertThatThrownBy(() -> new FinanceProperties(new BigDecimal("1.5"), null, null, null, null, null)).isInstanceOf(IllegalArgumentException.class);
-        FinanceProperties defaults = new FinanceProperties(null, null, null, "", null, null);
+        assertThatThrownBy(() -> new FinanceProperties(new BigDecimal("1.5"), null, null, null, null, null, null)).isInstanceOf(IllegalArgumentException.class);
+        FinanceProperties defaults = new FinanceProperties(null, null, null, "", null, null, null);
         assertThat(defaults.commissionRate()).isEqualByComparingTo("0.10");
         assertThat(defaults.bankConfigured()).isFalse();
     }
