@@ -80,6 +80,17 @@ public class ShipmentPayment {
         updatedAt = now;
     }
 
+    /** Paid by a bank transfer seen on the platform's account statement (SePay), matched automatically or by an admin. */
+    public void paidByBankStatement(String reference, UUID confirmedByUserId, Instant now) {
+        status = PaymentStatus.PAID;
+        method = PaymentMethod.BANK_TRANSFER;
+        transferReference = reference;
+        rejectionReason = null;
+        paidAt = now;
+        confirmedBy = confirmedByUserId;
+        updatedAt = now;
+    }
+
     public void paidOnline(String gatewayReference, Instant now) {
         status = PaymentStatus.PAID;
         method = PaymentMethod.ONLINE;

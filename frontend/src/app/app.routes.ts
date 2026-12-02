@@ -70,6 +70,7 @@ export const routes: Routes = [
           { path: 'disputes', loadComponent: () => import('./features/admin/admin-disputes.component').then(m => m.AdminDisputesComponent) },
           { path: 'ratings', loadComponent: () => import('./features/admin/admin-ratings.component').then(m => m.AdminRatingsComponent) },
           { path: 'services', loadComponent: () => import('./features/admin/admin-services.component').then(m => m.AdminServicesComponent) },
+          { path: 'bank-transfers', loadComponent: () => import('./features/admin/admin-bank-transfers.component').then(m => m.AdminBankTransfersComponent) },
           { path: 'commission', loadComponent: () => import('./features/admin/admin-commission.component').then(m => m.AdminCommissionComponent) },
           { path: 'finance', loadComponent: () => import('./features/admin/admin-finance.component').then(m => m.AdminFinanceComponent) },
           { path: 'quotes', loadComponent: () => import('./features/pricing/admin-quotes.component').then(m => m.AdminQuotesComponent) },

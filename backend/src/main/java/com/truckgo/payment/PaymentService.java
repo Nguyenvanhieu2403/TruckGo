@@ -235,6 +235,24 @@ public class PaymentService {
         return true;
     }
 
+    /**
+     * A bank transfer for this order appeared on the platform's statement. Settles a PENDING or AWAITING payment once;
+     * false when it was already paid. actor is null for automatic matching.
+     */
+    @Transactional
+    public boolean markPaidByBankStatement(UUID paymentId, String reference, UUID actor) {
+        ShipmentPayment payment = payments.findByIdForUpdate(paymentId).orElseThrow(PaymentService::noPayment);
+        if (payment.getStatus() == PaymentStatus.PAID) return false;
+        Shipment shipment = shipments.findById(payment.getShipmentId()).orElseThrow(PaymentService::noPayment);
+        payment.paidByBankStatement(reference.length() > 100 ? reference.substring(0, 100) : reference, actor, clock.instant());
+        settle(payment, shipment, carriers(shipment), null, actor);
+        if (actor != null) audit.record(actor, "PAYMENT_TRANSFER_MATCHED", "PAYMENT", payment.getId(), shipment.getShipmentCode() + " " + payment.getAmount() + " ref=" + reference);
+        notifications.notify(payment.getCustomerId(), NotificationType.PAYMENT_CONFIRMED, "Đã nhận thanh toán đơn " + shipment.getShipmentCode(),
+                "TruckGo đã nhận " + vnd(payment.getAmount()) + " chuyển khoản cho đơn " + shipment.getShipmentCode() + ".", "SHIPMENT", shipment.getId(),
+                "PAYMENT_CONFIRMED:" + payment.getId());
+        return true;
+    }
+
     /** An admin records cash the lead driver collected (e.g. the driver forgot to confirm in the app). */
     @Transactional
     public AdminPaymentView recordCash(UUID adminId, UUID paymentId) {

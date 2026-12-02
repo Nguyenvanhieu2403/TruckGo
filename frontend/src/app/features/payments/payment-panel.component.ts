@@ -43,6 +43,7 @@ import { ToastService } from '../../shared/toast.service';
             <dt>Chủ tài khoản</dt><dd>{{ b.accountHolder || '—' }}</dd>
             <dt>Nội dung</dt><dd><code>{{ p.transferContent }}</code></dd>
           </dl>
+          <p class="muted" style="font-size:13px">Ghi đúng nội dung và số tiền {{ vnd(p.amount) }}: hệ thống tự ghi nhận khi tiền về tài khoản. Nếu không, bạn có thể báo mã giao dịch bên dưới.</p>
           <form (ngSubmit)="report(p)" style="margin-top:10px">
             <div class="field"><label for="transfer-ref">Mã giao dịch ngân hàng</label>
               <input id="transfer-ref" name="reference" maxlength="100" [(ngModel)]="reference" placeholder="VD: FT26321..." /></div>

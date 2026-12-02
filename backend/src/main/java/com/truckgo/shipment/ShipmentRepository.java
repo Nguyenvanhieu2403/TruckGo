@@ -16,6 +16,7 @@ import java.util.UUID;
 /** Soft-deleted drafts are excluded by {@code @SQLRestriction} on {@link Shipment}. */
 public interface ShipmentRepository extends JpaRepository<Shipment, UUID>, JpaSpecificationExecutor<Shipment> {
     boolean existsByShipmentCode(String shipmentCode);
+    java.util.Optional<Shipment> findByShipmentCode(String shipmentCode);
 
     /** Row lock that serialises concurrent pricing of the same shipment. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
