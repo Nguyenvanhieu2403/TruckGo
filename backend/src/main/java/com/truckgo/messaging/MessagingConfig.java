@@ -6,8 +6,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
-import org.springframework.core.task.TaskExecutor;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 @Configuration
 public class MessagingConfig {
@@ -39,17 +37,6 @@ public class MessagingConfig {
         };
         warnIfLogInProduction(gateway, environment);
         return gateway;
-    }
-
-    @Bean
-    TaskExecutor messagingExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(4);
-        executor.setQueueCapacity(1000);
-        executor.setThreadNamePrefix("messaging-");
-        executor.initialize();
-        return executor;
     }
 
     private static String baseUrl(MessagingProperties.Sms config, String fallback) {
