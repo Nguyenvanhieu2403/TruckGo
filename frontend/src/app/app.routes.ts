@@ -63,6 +63,7 @@ export const routes: Routes = [
           { path: 'marketplace', loadComponent: () => import('./features/admin/admin-marketplace.component').then(m => m.AdminMarketplaceComponent) },
           { path: 'incidents', loadComponent: () => import('./features/admin/admin-incidents.component').then(m => m.AdminIncidentsComponent) },
           { path: 'incidents/:id', loadComponent: () => import('./features/admin/admin-incident-detail.component').then(m => m.AdminIncidentDetailComponent) },
+          { path: 'disputes', loadComponent: () => import('./features/admin/admin-disputes.component').then(m => m.AdminDisputesComponent) },
           { path: 'finance', loadComponent: () => import('./features/admin/admin-finance.component').then(m => m.AdminFinanceComponent) },
           { path: 'quotes', loadComponent: () => import('./features/pricing/admin-quotes.component').then(m => m.AdminQuotesComponent) },
         ],

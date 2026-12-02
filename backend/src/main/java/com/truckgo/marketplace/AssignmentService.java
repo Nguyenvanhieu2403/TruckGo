@@ -232,6 +232,65 @@ public class AssignmentService {
         return outcome;
     }
 
+    /**
+     * Admin handover of a trip already on the road (breakdown, illness…): the lead assignment is released and the
+     * chosen driver and vehicle take the same slot from now until the end of the trip's busy period. The new driver must
+     * be approved and active, the vehicle theirs, approved and eligible for the order, and both free at that time.
+     * The order keeps its status; the new driver continues from the next unfinished stop.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ShipmentAssignment handover(Shipment shipment, UUID newDriverId, UUID newVehicleId, Actor actor, String reason) {
+        if (!shipment.getStatus().isTripInProgress()) throw MarketplaceErrors.tripStarted(shipment.getStatus());
+        List<ShipmentAssignment> active = assignments.findByShipmentIdAndStatusOrderBySlotNoAsc(shipment.getId(), AssignmentStatus.ACTIVE);
+        UUID leadId = active.stream().filter(a -> a.getDriverId().equals(shipment.getAssignedDriverId())).findFirst()
+                .orElseThrow(() -> BusinessRuleException.conflict(MarketplaceErrors.ASSIGNMENT_NOT_ACTIVE, "Không tìm thấy phân công đang chạy chuyến")).getId();
+        ShipmentAssignment lead = lockActive(shipment, leadId);
+        if (active.stream().anyMatch(a -> a.getDriverId().equals(newDriverId)))
+            throw BusinessRuleException.conflict(MarketplaceErrors.DRIVER_ALREADY_ON_SHIPMENT, "Tài xế đã được phân công cho đơn này");
+        DriverProfile driver = views.drivers(List.of(newDriverId)).get(newDriverId);
+        User driverUser = driver == null ? null : views.driverUsers(List.of(driver)).get(driver.getId());
+        if (driver == null || !driver.isApproved() || driverUser == null || driverUser.getStatus() != UserStatus.ACTIVE)
+            throw MarketplaceErrors.driverNotEligible("Tài xế không đủ điều kiện nhận chuyến");
+        Vehicle vehicle = views.vehicles(List.of(newVehicleId)).get(newVehicleId);
+        if (vehicle == null || !vehicle.getDriverId().equals(driver.getId())) throw MarketplaceErrors.vehicleNotEligible(List.of("Xe không thuộc tài xế này"));
+        List<String> issues = eligibility.reasons(shipment, vehicle, java.time.LocalDate.now(clock.withZone(shipmentProperties.businessZone())));
+        if (!issues.isEmpty()) throw MarketplaceErrors.vehicleNotEligible(issues);
+        if (active.stream().anyMatch(a -> a.getVehicleId().equals(vehicle.getId()) && !a.getId().equals(leadId)))
+            throw BusinessRuleException.conflict(MarketplaceErrors.VEHICLE_ALREADY_ON_SHIPMENT, "Xe đã được phân công cho đơn này");
+        Instant now = clock.instant();
+        ScheduleService.Period original = schedule.period(shipment);
+        Instant until = original == null || !original.until().isAfter(now) ? now.plus(java.time.Duration.ofHours(8)) : original.until();
+        ScheduleService.Period period = new ScheduleService.Period(now, until);
+        List<String> busy = ScheduleService.reasons(schedule.conflicts(driver.getId(), vehicle.getId(), period, shipment.getId()));
+        if (!busy.isEmpty()) throw MarketplaceErrors.scheduleConflict(busy);
+
+        release(shipment, lead, actor, reason, false);
+        UUID id = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                    INSERT INTO shipment_assignments (id, shipment_id, driver_id, vehicle_id, application_id, slot_no, status, busy_period,
+                                                      assigned_at, assigned_by, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, NULL, ?, 'ACTIVE', tstzrange(?, ?, '[)'), ?, ?, ?, ?)""",
+                    id, shipment.getId(), driver.getId(), vehicle.getId(), lead.getSlotNo(), java.sql.Timestamp.from(period.from()),
+                    java.sql.Timestamp.from(period.until()), java.sql.Timestamp.from(now), actor.userId(), java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+        } catch (DataIntegrityViolationException ex) {
+            throw MarketplaceErrors.scheduleConflict(List.of("Tài xế hoặc xe vừa được phân công chuyến khác trùng thời gian"));
+        }
+        shipment.handOverTo(driver.getId(), vehicle.getId());
+        shipments.flush();
+        history.save(new ShipmentAssignmentHistory(shipment.getId(), lead.getDriverId(), driver.getId(), vehicle.getId(), null,
+                ShipmentAssignmentHistory.Action.REPLACED, "Chuyển tài xế giữa chuyến: " + reason, actor.userId(), now).withAssignment(id));
+        notifications.notify(driverUser.getId(), NotificationType.TRIP_HANDOVER, "Bạn nhận tiếp chuyến " + shipment.getShipmentCode(),
+                "Quản trị viên chuyển cho bạn chuyến " + shipment.getShipmentCode() + " đang thực hiện, xe " + vehicle.getPlateNumber()
+                        + ". Mở chuyến để xem điểm dừng tiếp theo.", "SHIPMENT", shipment.getId(), "HANDOVER:" + id);
+        notifications.notify(shipment.getCustomerId(), NotificationType.TRIP_HANDOVER, "Đơn " + shipment.getShipmentCode() + " đổi tài xế",
+                "Chuyến của bạn được chuyển cho tài xế " + driverUser.getFullName() + " (xe " + vehicle.getPlateNumber() + "). Lý do: " + reason,
+                "SHIPMENT", shipment.getId(), "HANDOVER_CUSTOMER:" + id);
+        cache.invalidateAfterCommit();
+        log.info("Trip handed over shipment={} from={} to={} vehicle={}", shipment.getId(), lead.getDriverId(), driver.getId(), vehicle.getId());
+        return assignments.findById(id).orElseThrow();
+    }
+
     /** Releases every active assignment of an order that is being cancelled or expired (its status is set by the caller). */
     @Transactional(propagation = Propagation.MANDATORY)
     public int releaseAll(Shipment shipment, Actor actor, String reason) {

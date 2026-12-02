@@ -13,7 +13,7 @@ import java.util.UUID;
 @Immutable
 @Table(name = "shipment_milestone_attachments")
 public class MilestoneAttachment {
-    public enum Milestone { PICKUP, DELIVERY }
+    public enum Milestone { PICKUP, DELIVERY, FAILED_DELIVERY, RETURN }
 
     @Id @Column(name = "attachment_id") private UUID attachmentId;
     @Column(name = "shipment_id", nullable = false) private UUID shipmentId;

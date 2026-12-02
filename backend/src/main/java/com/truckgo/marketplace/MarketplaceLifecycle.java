@@ -68,7 +68,8 @@ public class MarketplaceLifecycle {
     public void onShipmentCancelled(ShipmentCancelledEvent event) {
         Shipment shipment = shipments.findById(event.shipmentId()).orElseThrow();
         int closed = closePending(shipment, "Khách hàng đã hủy đơn");
-        int released = assignments.releaseAll(shipment, AssignmentService.Actor.user(event.customerId()), "Khách hàng đã hủy đơn");
+        String why = event.actorId().equals(event.customerId()) ? "Khách hàng đã hủy đơn" : "Quản trị viên đã hủy đơn: " + event.reason();
+        int released = assignments.releaseAll(shipment, AssignmentService.Actor.user(event.actorId()), why);
         cache.invalidateAfterCommit();
         if (closed + released > 0) log.info("Closed {} applications and {} assignments of cancelled shipment {}", closed, released, event.shipmentId());
     }

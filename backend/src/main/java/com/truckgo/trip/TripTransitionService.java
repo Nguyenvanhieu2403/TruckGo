@@ -158,6 +158,68 @@ public class TripTransitionService {
         publisher.publishEvent(new ShipmentDeliveredEvent(trip.shipment().getId()));
     }
 
+    // ------------------------------------------------------------------ Sprint 8: exceptions on the road
+
+    private static final java.util.Map<String, String> SKIP_LABELS = java.util.Map.of(
+            "RECEIVER_ABSENT", "người nhận vắng mặt", "RECEIVER_REFUSED", "người nhận từ chối", "WRONG_ADDRESS", "sai địa chỉ",
+            "INACCESSIBLE", "không vào được điểm giao", "CUSTOMER_REQUEST", "theo yêu cầu khách hàng", "GOODS_DAMAGED", "hàng hư hỏng", "OTHER", "lý do khác");
+
+    static String reasonLabel(String code) { return SKIP_LABELS.getOrDefault(code, code); }
+
+    /**
+     * Skips the next intermediate stop (not the pickup, not the last stop) with a reason. The customer is told; goods
+     * meant for that stop stay on the truck and are handled with the customer (chat, incident or return).
+     */
+    @Transactional
+    public void skipStop(UUID userId, UUID shipmentId, UUID stopId, com.truckgo.trip.dto.TripDtos.SkipStopRequest request) {
+        Trip trip = lock(userId, shipmentId);
+        require(trip.shipment(), ShipmentStatus.IN_TRANSIT);
+        StopProgress stop = nextIntermediate(trip, stopId);
+        stop.skip(clock.instant(), request.reason().name(), clean(request.note()), null);
+        progress.flush();
+        String why = reasonLabel(request.reason().name()) + (clean(request.note()) == null ? "" : " – " + clean(request.note()));
+        statusHistory.save(new ShipmentStatusHistory(trip.shipment().getId(), ShipmentStatus.IN_TRANSIT, ShipmentStatus.IN_TRANSIT, trip.driver().getUserId(),
+                "Bỏ qua điểm dừng số " + stop.getSequenceNo() + ": " + why));
+        notifyCustomer(trip.shipment(), "Đơn " + trip.shipment().getShipmentCode() + ": bỏ qua điểm dừng " + stop.getSequenceNo(),
+                "Tài xế không thể phục vụ điểm dừng số " + stop.getSequenceNo() + " (" + why + "). Hãy liên hệ tài xế nếu cần sắp xếp lại.");
+        events.publishStatus(trip.shipment());
+        log.info("Stop skipped shipment={} stop={} reason={}", shipmentId, stopId, request.reason());
+    }
+
+    /**
+     * IN_TRANSIT -> DELIVERY_FAILED at the last stop. All intermediate stops must be done (completed or skipped). The
+     * customer then chooses to retry or to have the goods returned; an admin can decide too.
+     */
+    @Transactional
+    public void deliveryFailed(UUID userId, UUID shipmentId, com.truckgo.trip.dto.TripDtos.DeliveryFailedRequest request) {
+        Trip trip = lock(userId, shipmentId);
+        require(trip.shipment(), ShipmentStatus.IN_TRANSIT);
+        List<StopProgress> stops = trip.stops();
+        if (stops.subList(1, stops.size() - 1).stream().anyMatch(st -> !st.isDone()))
+            throw BusinessRuleException.conflict(TripErrors.STOPS_INCOMPLETE, "Còn điểm dừng chưa hoàn thành hoặc bỏ qua");
+        Instant now = clock.instant();
+        link(trip, request.attachmentIds(), AttachmentFileType.FAILED_DELIVERY_PHOTO, MilestoneAttachment.Milestone.FAILED_DELIVERY, userId);
+        trip.shipment().markDeliveryFailed(now, request.reason().name(), clean(request.note()));
+        String why = "Giao hàng không thành công: " + reasonLabel(request.reason().name());
+        finish(trip, ShipmentStatus.IN_TRANSIT, request.note(), why, "Giao hàng không thành công – đơn ");
+        notifyCustomer(trip.shipment(), "Chọn cách xử lý đơn " + trip.shipment().getShipmentCode(),
+                "Hãy mở đơn để chọn Giao lại hoặc Hoàn hàng về điểm lấy hàng.");
+    }
+
+    /** RETURNING -> RETURNED: the goods are back at the pickup address. Ends the trip; payment opens like a completed order. */
+    @Transactional
+    public void returned(UUID userId, UUID shipmentId, MilestoneRequest request) {
+        Trip trip = lock(userId, shipmentId);
+        require(trip.shipment(), ShipmentStatus.RETURNING);
+        Instant now = clock.instant();
+        link(trip, request.attachmentIds(), AttachmentFileType.RETURN_PHOTO, MilestoneAttachment.Milestone.RETURN, userId);
+        trip.shipment().markReturned(now);
+        tracking.endSession(trip.shipment().getId(), now);
+        finish(trip, ShipmentStatus.RETURNING, request.note(), "Đã hoàn hàng về điểm lấy hàng", "Đã hoàn hàng đơn ");
+        publisher.publishEvent(new ShipmentDeliveredEvent(trip.shipment().getId()));
+        publisher.publishEvent(new com.truckgo.shipment.ShipmentCompletedEvent(trip.shipment().getId()));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     record Trip(Shipment shipment, DriverProfile driver, List<StopProgress> stops) { }

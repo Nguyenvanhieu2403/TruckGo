@@ -22,6 +22,7 @@ import { ToastService } from '../../shared/toast.service';
         @if (p.method) { <dt>Hình thức</dt><dd>{{ methodLabels[p.method] }}</dd> }
         @if (p.transferReference) { <dt>Mã giao dịch</dt><dd>{{ p.transferReference }}</dd> }
         @if (p.paidAt) { <dt>Thanh toán lúc</dt><dd>{{ p.paidAt | date: 'HH:mm dd/MM/yyyy' }}</dd> }
+        @if (p.refundedAmount) { <dt>Đã hoàn</dt><dd>{{ vnd(p.refundedAmount) }}</dd> }
       </dl>
       @if (p.status === 'PENDING') {
         @if (p.rejectionReason) { <div class="alert alert-warn" style="margin-top:12px">Chuyển khoản trước chưa được xác nhận: {{ p.rejectionReason }}</div> }

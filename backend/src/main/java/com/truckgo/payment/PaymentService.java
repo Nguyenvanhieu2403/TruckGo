@@ -64,6 +64,12 @@ public class PaymentService {
     private final AdminAuditService audit;
     private final FinanceProperties properties;
     private final Clock clock;
+    private PaymentRefundRepository refunds;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRefunds(PaymentRefundRepository refunds) { this.refunds = refunds; }
+
+    private BigDecimal refunded(ShipmentPayment p) { return refunds == null ? BigDecimal.ZERO : refunds.totalForPayment(p.getId()); }
 
     public PaymentService(ShipmentPaymentRepository payments, WalletEntryRepository ledger, ShipmentRepository shipments, ShipmentAssignmentRepository assignments,
                           DriverProfileRepository drivers, UserRepository users, NotificationService notifications, AdminAuditService audit,
@@ -267,7 +273,7 @@ public class PaymentService {
     private PaymentView customerView(ShipmentPayment p, Shipment s) {
         BankInfo bank = properties.bankConfigured() ? new BankInfo(properties.bankName(), properties.bankAccountNumber(), properties.bankAccountHolder()) : null;
         return new PaymentView(p.getId(), p.getShipmentId(), s.getShipmentCode(), p.getAmount(), p.getStatus(), p.getMethod(), p.getTransferReference(),
-                p.getRejectionReason(), p.getReportedAt(), p.getPaidAt(), bank, properties.transferPrefix() + " " + s.getShipmentCode());
+                p.getRejectionReason(), p.getReportedAt(), p.getPaidAt(), bank, properties.transferPrefix() + " " + s.getShipmentCode(), refunded(p));
     }
 
     private DriverPaymentView driverView(ShipmentPayment p, Shipment s, UUID driverId, List<UUID> carriers) {
@@ -278,10 +284,10 @@ public class PaymentService {
                 lead, lead && p.getStatus() == PaymentStatus.PENDING, mine.gross(), mine.commission(), mine.earning());
     }
 
-    private static AdminPaymentView adminView(ShipmentPayment p, Shipment s, User customer) {
+    private AdminPaymentView adminView(ShipmentPayment p, Shipment s, User customer) {
         return new AdminPaymentView(p.getId(), p.getShipmentId(), s == null ? null : s.getShipmentCode(), customer == null ? null : customer.getFullName(),
                 p.getAmount(), p.getCommissionRate(), p.getCommissionAmount(), p.getStatus(), p.getMethod(), p.getTransferReference(), p.getRejectionReason(),
-                p.getReportedAt(), p.getPaidAt(), p.getCreatedAt());
+                p.getReportedAt(), p.getPaidAt(), p.getCreatedAt(), refunded(p));
     }
 
     static String vnd(BigDecimal amount) {

@@ -20,6 +20,9 @@ import com.truckgo.shipment.ShipmentStop;
 import com.truckgo.shipment.StopType;
 import com.truckgo.shipment.dto.ShipmentResponses.ShipmentDetail;
 import com.truckgo.trip.dto.TripDtos.CustomerTripView;
+import com.truckgo.trip.dto.TripDtos.DeliveryFailure;
+import com.truckgo.trip.dto.TripDtos.EtaView;
+import com.truckgo.trip.dto.TripDtos.TrackingView;
 import com.truckgo.trip.dto.TripDtos.DriverTripDetail;
 import com.truckgo.trip.dto.TripDtos.DriverView;
 import com.truckgo.trip.dto.TripDtos.Milestones;
@@ -59,7 +62,8 @@ public class TripQueryService {
     public enum View { ACTIVE, UPCOMING, COMPLETED, INCIDENT, ALL }
 
     static final Set<ShipmentStatus> TRIP_STATUSES = EnumSet.of(ShipmentStatus.ASSIGNED, ShipmentStatus.DRIVER_ARRIVED, ShipmentStatus.PICKED_UP,
-            ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERED, ShipmentStatus.COMPLETED, ShipmentStatus.CANCELLED);
+            ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED, ShipmentStatus.RETURNING, ShipmentStatus.RETURNED,
+            ShipmentStatus.DELIVERED, ShipmentStatus.COMPLETED, ShipmentStatus.CANCELLED);
     private static final Set<IncidentStatus> OPEN_INCIDENTS = EnumSet.of(IncidentStatus.OPEN, IncidentStatus.IN_PROGRESS);
 
     private final ShipmentRepository shipments;
@@ -77,6 +81,10 @@ public class TripQueryService {
     private final DeliveryConfirmationService confirmations;
     private final TripProperties tripProperties;
     private final ShipmentProperties shipmentProperties;
+    private EtaEstimator etaEstimator;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEtaEstimator(EtaEstimator etaEstimator) { this.etaEstimator = etaEstimator; }
 
     public TripQueryService(ShipmentRepository shipments, DriverProfileRepository drivers, UserRepository users, VehicleRepository vehicles,
                             StopProgressRepository progress, ShipmentStatusHistoryRepository history, ShipmentAttachmentRepository attachments,
@@ -113,9 +121,10 @@ public class TripQueryService {
             List<Predicate> p = new ArrayList<>();
             p.add(cb.equal(root.get("assignedDriverId"), driverId));
             Set<ShipmentStatus> statuses = switch (view == null ? View.ALL : view) {
-                case ACTIVE -> EnumSet.of(ShipmentStatus.DRIVER_ARRIVED, ShipmentStatus.PICKED_UP, ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERED);
+                case ACTIVE -> EnumSet.of(ShipmentStatus.DRIVER_ARRIVED, ShipmentStatus.PICKED_UP, ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED,
+                        ShipmentStatus.RETURNING, ShipmentStatus.DELIVERED);
                 case UPCOMING -> EnumSet.of(ShipmentStatus.ASSIGNED);
-                case COMPLETED -> EnumSet.of(ShipmentStatus.COMPLETED);
+                case COMPLETED -> EnumSet.of(ShipmentStatus.COMPLETED, ShipmentStatus.RETURNED);
                 case INCIDENT, ALL -> TRIP_STATUSES;
             };
             p.add(root.get("status").in(statuses));
@@ -160,7 +169,7 @@ public class TripQueryService {
                 milestones(s), detail.statusHistory(), photos(s, "/api/v1/driver/trips/"), action,
                 action == NextAction.ARRIVE_STOP || action == NextAction.COMPLETE_STOP ? next.stopId() : null,
                 s.getStatus() == ShipmentStatus.IN_TRANSIT, tracking.current(s).session(), tracking.policy(), tripProperties.requireDeliveryPhoto(),
-                awaiting, incidents.countByShipmentIdAndStatusIn(shipmentId, OPEN_INCIDENTS));
+                awaiting, incidents.countByShipmentIdAndStatusIn(shipmentId, OPEN_INCIDENTS), failure(s));
     }
 
     // ------------------------------------------------------------------ customer / admin
@@ -192,16 +201,28 @@ public class TripQueryService {
         DriverProfile driver = drivers.findById(s.getAssignedDriverId()).orElse(null);
         User driverUser = driver == null ? null : users.findById(driver.getUserId()).orElse(null);
         // The driver's phone is useful while the trip runs, not afterwards.
-        boolean active = s.getStatus() != ShipmentStatus.COMPLETED && s.getStatus() != ShipmentStatus.CANCELLED;
+        boolean active = s.getStatus() != ShipmentStatus.COMPLETED && s.getStatus() != ShipmentStatus.CANCELLED && s.getStatus() != ShipmentStatus.RETURNED;
         DriverView driverView = driver == null ? null : new DriverView(driver.getId(), driverUser == null ? null : driverUser.getFullName(),
                 active && driverUser != null ? driverUser.getPhone() : null, driver.getLicenseClass());
+        List<StopProgressView> stops = stops(s, true);
+        TrackingView live = tracking.current(s);
+        EtaView eta = s.getStatus() == ShipmentStatus.IN_TRANSIT ? eta(live, stops) : null;
         return new CustomerTripView(s.getId(), s.getShipmentCode(), s.getStatus(), driverView, vehicle(vehicles.findById(s.getAssignedVehicleId()).orElse(null)),
-                stops(s, true), milestones(s), shipmentMapper.toDetail(s, List.of(), history.findByShipmentIdOrderByCreatedAtAsc(s.getId()), false).statusHistory(),
-                photos(s, photoBase), tracking.current(s),
-                // No routing data the app could trust for an ETA exists yet; null rather than a guess.
-                null,
+                stops, milestones(s), shipmentMapper.toDetail(s, List.of(), history.findByShipmentIdOrderByCreatedAtAsc(s.getId()), false).statusHistory(),
+                photos(s, photoBase), live,
+                eta == null ? null : eta.estimatedArrival(),
                 s.getStatus() == ShipmentStatus.DELIVERED ? confirmations.current(s.getId()).orElse(null) : null,
-                incidents.countByShipmentIdAndStatusIn(s.getId(), OPEN_INCIDENTS));
+                incidents.countByShipmentIdAndStatusIn(s.getId(), OPEN_INCIDENTS), failure(s), eta);
+    }
+
+    private EtaView eta(TrackingView live, List<StopProgressView> stops) {
+        StopProgressView target = stops.stream().filter(StopProgressView::current).findFirst().orElse(null);
+        return etaEstimator == null ? null : etaEstimator.estimate(live, target);
+    }
+
+    static DeliveryFailure failure(Shipment s) {
+        return s.getDeliveryFailedAt() == null ? null
+                : new DeliveryFailure(s.getDeliveryFailureReason(), s.getDeliveryFailureNote(), s.getDeliveryFailedAt(), s.getDeliveryAttempts());
     }
 
     // ------------------------------------------------------------------ mapping
@@ -212,13 +233,15 @@ public class TripQueryService {
         List<ShipmentStop> ordered = s.getStops().stream().sorted(Comparator.comparingInt(ShipmentStop::getSequenceNo)).toList();
         UUID current = ordered.stream().filter(x -> Optional.ofNullable(byStop.get(x.getId())).map(p -> !p.isDone()).orElse(true))
                 .findFirst().map(ShipmentStop::getId).orElse(null);
-        boolean tripRunning = TRIP_STATUSES.contains(s.getStatus()) && s.getStatus() != ShipmentStatus.COMPLETED && s.getStatus() != ShipmentStatus.CANCELLED;
+        boolean tripRunning = TRIP_STATUSES.contains(s.getStatus()) && s.getStatus() != ShipmentStatus.COMPLETED && s.getStatus() != ShipmentStatus.CANCELLED
+                && s.getStatus() != ShipmentStatus.RETURNED;
         return ordered.stream().map(x -> {
             StopProgress p = byStop.get(x.getId());
             return new StopProgressView(x.getId(), x.getStopType(), x.getSequenceNo(), x.getProvince(), x.getDistrict(), x.getWard(),
                     reveal ? x.getFullAddress() : null, reveal ? x.getContactName() : null, reveal ? x.getContactPhone() : null, reveal ? x.getNote() : null,
                     x.getLatitude(), x.getLongitude(), p == null ? StopStatus.PENDING : p.getStatus(), p == null ? null : p.getArrivedAt(),
-                    p == null ? null : p.getDepartedAt(), p == null ? null : p.getNote(), tripRunning && x.getId().equals(current));
+                    p == null ? null : p.getDepartedAt(), p == null ? null : p.getNote(), tripRunning && x.getId().equals(current),
+                    p == null ? null : p.getSkipReason());
         }).toList();
     }
 
@@ -232,6 +255,8 @@ public class TripQueryService {
                 if (last) yield NextAction.DELIVER;
                 yield next.status() == StopStatus.ARRIVED ? NextAction.COMPLETE_STOP : NextAction.ARRIVE_STOP;
             }
+            case DELIVERY_FAILED -> NextAction.AWAIT_DECISION;
+            case RETURNING -> NextAction.CONFIRM_RETURN;
             default -> NextAction.NONE;
         };
     }
@@ -245,13 +270,14 @@ public class TripQueryService {
     }
 
     private List<PhotoView> photos(Shipment s, String base) {
-        List<ShipmentAttachment> rows = attachments.findByShipmentIdAndFileTypeNotOrderByCreatedAt(s.getId(), AttachmentFileType.GOODS_PHOTO);
+        List<ShipmentAttachment> rows = attachments.findByShipmentIdAndFileTypeInOrderByCreatedAt(s.getId(), AttachmentFileType.TRIP_PHOTOS);
         String prefix = base.startsWith("/api/v1/driver") ? base + s.getId() + "/photos/" : base + s.getId() + "/attachments/";
         return rows.stream().map(a -> new PhotoView(a.getId(), a.getFileType(), a.getFileName(), a.getFileSize(), a.getCreatedAt(), prefix + a.getId() + "/content")).toList();
     }
 
     static Milestones milestones(Shipment s) {
-        return new Milestones(s.getAssignedAt(), s.getDriverArrivedAt(), s.getPickedUpAt(), s.getInTransitAt(), s.getDeliveredAt(), s.getCompletedAt());
+        return new Milestones(s.getAssignedAt(), s.getDriverArrivedAt(), s.getPickedUpAt(), s.getInTransitAt(), s.getDeliveredAt(), s.getCompletedAt(),
+                s.getDeliveryFailedAt(), s.getReturningAt(), s.getReturnedAt());
     }
 
     static VehicleView vehicle(Vehicle v) { return v == null ? null : new VehicleView(v.getId(), v.getPlateNumber(), v.getVehicleType(), v.getMaxPayloadKg()); }
