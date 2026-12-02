@@ -2,7 +2,7 @@ import { NextAction, TrackingState } from '../../core/api/trip.api';
 
 export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
   ARRIVE_PICKUP: 'Đã đến điểm lấy hàng', CONFIRM_PICKUP: 'Xác nhận đã nhận hàng', START_TRIP: 'Bắt đầu vận chuyển',
-  ARRIVE_STOP: 'Đã đến điểm dừng', COMPLETE_STOP: 'Hoàn thành điểm dừng', DELIVER: 'Xác nhận đã giao hàng', NONE: '',
+  ARRIVE_STOP: 'Đã đến điểm dừng', COMPLETE_STOP: 'Hoàn thành điểm dừng', DELIVER: 'Xác nhận đã giao hàng', AWAIT_DECISION: '', CONFIRM_RETURN: 'Xác nhận đã hoàn hàng', NONE: '',
 };
 
 export const NEXT_ACTION_HINTS: Record<NextAction, string> = {
@@ -12,6 +12,8 @@ export const NEXT_ACTION_HINTS: Record<NextAction, string> = {
   ARRIVE_STOP: 'Xác nhận khi bạn đã đến điểm dừng tiếp theo.',
   COMPLETE_STOP: 'Xác nhận đã giao/nhận hàng ở điểm dừng này.',
   DELIVER: 'Xác nhận đã giao hàng ở điểm cuối. Khách hàng sẽ nhận mã để xác nhận hoàn thành.',
+  AWAIT_DECISION: 'Đang chờ khách hàng chọn giao lại hoặc hoàn hàng.',
+  CONFIRM_RETURN: 'Mang hàng về điểm lấy hàng rồi xác nhận. Nên chụp ảnh khi bàn giao lại.',
   NONE: '',
 };
 

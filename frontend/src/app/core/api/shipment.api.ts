@@ -4,7 +4,8 @@ import { Observable, map } from 'rxjs';
 import { API_BASE, ApiResponse, PageResponse } from '../api.service';
 import { ServiceGroup, ServiceValueType } from './catalog.api';
 
-export type ShipmentStatus = 'DRAFT' | 'PUBLISHED' | 'ASSIGNED' | 'DRIVER_ARRIVED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
+export type ShipmentStatus = 'DRAFT' | 'PUBLISHED' | 'ASSIGNED' | 'DRIVER_ARRIVED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERY_FAILED' | 'RETURNING' | 'RETURNED'
+  | 'DELIVERED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
 export type StopType = 'PICKUP' | 'DELIVERY';
 
 export interface StopPayload {

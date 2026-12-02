@@ -282,8 +282,8 @@ class ShipmentIntegrationTest extends IntegrationTestSupport {
         jdbc.update("update shipments set status = 'COMPLETED', assigned_driver_id = ?::uuid, assigned_vehicle_id = ?::uuid, assigned_at = now(), completed_at = now() where id = ?::uuid",
                 driver.profileId(), driver.vehicleId(), id);
         send(post("/api/v1/shipments/" + id + "/cancel"), session, Map.of("reason", "Muốn hủy đơn đã xong")).andExpect(status().isConflict());
-        jdbc.update("update shipments set status = 'ASSIGNED' where id = ?::uuid", id);
-        send(post("/api/v1/shipments/" + id + "/cancel"), session, Map.of("reason", "Tài xế đã nhận rồi")).andExpect(status().isConflict());
+        jdbc.update("update shipments set status = 'DRIVER_ARRIVED', driver_arrived_at = now() where id = ?::uuid", id);
+        send(post("/api/v1/shipments/" + id + "/cancel"), session, Map.of("reason", "Tài xế đã tới nơi")).andExpect(status().isConflict());
     }
 
     @Test void updatingDraftReplacesDetailsButKeepsAttachments() throws Exception {

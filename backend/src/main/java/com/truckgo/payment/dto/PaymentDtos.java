@@ -22,7 +22,8 @@ public final class PaymentDtos {
 
     /** Customer view: no commission. transferContent is what to write in the bank transfer. */
     public record PaymentView(UUID id, UUID shipmentId, String shipmentCode, BigDecimal amount, PaymentStatus status, PaymentMethod method,
-                              String transferReference, String rejectionReason, Instant reportedAt, Instant paidAt, BankInfo bank, String transferContent) { }
+                              String transferReference, String rejectionReason, Instant reportedAt, Instant paidAt, BankInfo bank, String transferContent,
+                              BigDecimal refundedAmount) { }
 
     /** Driver view: the driver's own share of the order. */
     public record DriverPaymentView(UUID id, UUID shipmentId, String shipmentCode, BigDecimal amount, PaymentStatus status, PaymentMethod method, Instant paidAt,
@@ -30,7 +31,7 @@ public final class PaymentDtos {
 
     public record AdminPaymentView(UUID id, UUID shipmentId, String shipmentCode, String customerName, BigDecimal amount, BigDecimal commissionRate,
                                    BigDecimal commissionAmount, PaymentStatus status, PaymentMethod method, String transferReference, String rejectionReason,
-                                   Instant reportedAt, Instant paidAt, Instant createdAt) { }
+                                   Instant reportedAt, Instant paidAt, Instant createdAt, BigDecimal refundedAmount) { }
 
     public record ReportTransferRequest(
             @NotBlank(message = "Vui lòng nhập mã giao dịch") @Size(max = 100, message = "Mã giao dịch tối đa 100 ký tự") String reference) { }

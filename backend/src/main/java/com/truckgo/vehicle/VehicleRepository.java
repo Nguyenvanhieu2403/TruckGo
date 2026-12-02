@@ -15,4 +15,5 @@ public interface VehicleRepository extends JpaRepository<Vehicle, UUID> {
     boolean existsByPlateNumber(String plateNumber);
     boolean existsByPlateNumberAndIdNot(String plateNumber, UUID id);
     Page<Vehicle> findByVerificationStatus(VerificationStatus status, Pageable pageable);
+    List<Vehicle> findByDriverIdInAndVerificationStatus(java.util.Collection<UUID> driverIds, VerificationStatus status);
 }

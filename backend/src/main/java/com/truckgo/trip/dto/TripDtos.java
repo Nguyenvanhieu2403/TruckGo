@@ -70,16 +70,20 @@ public final class TripDtos {
 
     public record StopProgressView(UUID stopId, StopType stopType, int sequenceNo, String province, String district, String ward, String fullAddress,
                                    String contactName, String contactPhone, String stopNote, BigDecimal latitude, BigDecimal longitude,
-                                   StopStatus status, Instant arrivedAt, Instant departedAt, String progressNote, boolean current) { }
+                                   StopStatus status, Instant arrivedAt, Instant departedAt, String progressNote, boolean current, String skipReason) { }
 
     public record PhotoView(UUID id, AttachmentFileType fileType, String fileName, long fileSize, Instant createdAt, String contentUrl) { }
 
     public record VehicleView(UUID id, String plateNumber, VehicleType vehicleType, Integer maxPayloadKg) { }
 
-    public record Milestones(Instant assignedAt, Instant driverArrivedAt, Instant pickedUpAt, Instant inTransitAt, Instant deliveredAt, Instant completedAt) { }
+    public record Milestones(Instant assignedAt, Instant driverArrivedAt, Instant pickedUpAt, Instant inTransitAt, Instant deliveredAt, Instant completedAt,
+                             Instant deliveryFailedAt, Instant returningAt, Instant returnedAt) { }
+
+    /** Last failed delivery attempt (null when none). */
+    public record DeliveryFailure(String reason, String note, Instant failedAt, int attempts) { }
 
     /** Which action the assigned driver can take next (null when none). */
-    public enum NextAction { ARRIVE_PICKUP, CONFIRM_PICKUP, START_TRIP, ARRIVE_STOP, COMPLETE_STOP, DELIVER, NONE }
+    public enum NextAction { ARRIVE_PICKUP, CONFIRM_PICKUP, START_TRIP, ARRIVE_STOP, COMPLETE_STOP, DELIVER, AWAIT_DECISION, CONFIRM_RETURN, NONE }
 
     public enum TrackingState { NOT_STARTED, LIVE, STALE, OFFLINE, PAUSED, ENDED }
 
@@ -112,7 +116,8 @@ public final class TripDtos {
                                    List<StopProgressView> stops, List<ItemResponse> items, List<ServiceResponse> services, QuoteResponse quote,
                                    Milestones milestones, List<StatusHistoryResponse> statusHistory, List<PhotoView> photos,
                                    NextAction nextAction, UUID nextStopId, boolean trackingAllowed, TrackingSession.Status trackingSession,
-                                   TrackingPolicy trackingPolicy, boolean deliveryPhotoRequired, boolean awaitingCustomerConfirmation, long openIncidents) { }
+                                   TrackingPolicy trackingPolicy, boolean deliveryPhotoRequired, boolean awaitingCustomerConfirmation, long openIncidents,
+                                   DeliveryFailure deliveryFailure) { }
 
     // ------------------------------------------------------------------ customer / admin
 
@@ -121,5 +126,38 @@ public final class TripDtos {
     public record CustomerTripView(UUID id, String shipmentCode, ShipmentStatus status, DriverView driver, VehicleView vehicle,
                                    List<StopProgressView> stops, Milestones milestones, List<StatusHistoryResponse> statusHistory,
                                    List<PhotoView> photos, TrackingView tracking, Instant estimatedArrival, ConfirmationView confirmation,
-                                   long openIncidents) { }
+                                   long openIncidents, DeliveryFailure deliveryFailure, EtaView eta) { }
+
+    /**
+     * Rough arrival estimate for the next stop: straight-line distance from the latest live GPS fix at an assumed
+     * average speed. basis explains what it is computed from; null when there is not enough data.
+     */
+    public record EtaView(Instant estimatedArrival, BigDecimal distanceKm, String basis) { }
+
+    // ------------------------------------------------------------------ Sprint 8: trip exceptions
+
+    public enum SkipReason { RECEIVER_ABSENT, RECEIVER_REFUSED, WRONG_ADDRESS, INACCESSIBLE, CUSTOMER_REQUEST, OTHER }
+
+    public enum FailureReason { RECEIVER_ABSENT, RECEIVER_REFUSED, WRONG_ADDRESS, INACCESSIBLE, GOODS_DAMAGED, OTHER }
+
+    public record SkipStopRequest(@NotNull(message = "Vui lòng chọn lý do") SkipReason reason,
+                                  @Size(max = 500, message = "Ghi chú tối đa 500 ký tự") String note) { }
+
+    public record DeliveryFailedRequest(@NotNull(message = "Vui lòng chọn lý do") FailureReason reason,
+                                        @Size(max = 500, message = "Ghi chú tối đa 500 ký tự") String note,
+                                        @Size(max = 10, message = "Tối đa 10 ảnh") List<UUID> attachments,
+                                        @DecimalMin(value = "-90", message = "Vĩ độ phải trong khoảng -90 đến 90") @DecimalMax(value = "90", message = "Vĩ độ phải trong khoảng -90 đến 90") BigDecimal latitude,
+                                        @DecimalMin(value = "-180", message = "Kinh độ phải trong khoảng -180 đến 180") @DecimalMax(value = "180", message = "Kinh độ phải trong khoảng -180 đến 180") BigDecimal longitude) {
+        public List<UUID> attachmentIds() { return attachments == null ? List.of() : attachments; }
+    }
+
+    public enum FailureDecision { RETRY, RETURN }
+
+    public record FailureDecisionRequest(@NotNull(message = "Vui lòng chọn giao lại hoặc hoàn hàng") FailureDecision decision,
+                                         @Size(max = 500, message = "Ghi chú tối đa 500 ký tự") String note) { }
+
+    public record AdminCancelRequest(@NotBlank(message = "Vui lòng nhập lý do") @Size(max = 500, message = "Lý do tối đa 500 ký tự") String reason) { }
+
+    public record HandoverRequest(@NotNull(message = "Vui lòng chọn tài xế") UUID driverId, @NotNull(message = "Vui lòng chọn xe") UUID vehicleId,
+                                  @NotBlank(message = "Vui lòng nhập lý do") @Size(max = 500, message = "Lý do tối đa 500 ký tự") String reason) { }
 }

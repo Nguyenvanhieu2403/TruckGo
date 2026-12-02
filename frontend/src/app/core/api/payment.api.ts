@@ -12,6 +12,7 @@ export interface BankInfo { bankName: string | null; accountNumber: string; acco
 export interface Payment {
   id: string; shipmentId: string; shipmentCode: string; amount: number; status: PaymentStatus; method: PaymentMethod | null;
   transferReference: string | null; rejectionReason: string | null; reportedAt: string | null; paidAt: string | null; bank: BankInfo | null; transferContent: string;
+  refundedAmount?: number | null;
 }
 export interface DriverPayment {
   id: string; shipmentId: string; shipmentCode: string; amount: number; status: PaymentStatus; method: PaymentMethod | null; paidAt: string | null;
@@ -20,7 +21,7 @@ export interface DriverPayment {
 export interface AdminPayment {
   id: string; shipmentId: string; shipmentCode: string | null; customerName: string | null; amount: number; commissionRate: number; commissionAmount: number;
   status: PaymentStatus; method: PaymentMethod | null; transferReference: string | null; rejectionReason: string | null;
-  reportedAt: string | null; paidAt: string | null; createdAt: string;
+  reportedAt: string | null; paidAt: string | null; createdAt: string; refundedAmount?: number | null;
 }
 export interface Wallet { balance: number; pendingPayouts: number; available: number; payoutMinimum: number; platformBank: BankInfo | null; }
 export interface WalletEntry { id: string; type: WalletEntryType; amount: number; shipmentId: string | null; shipmentCode: string | null; payoutId: string | null; note: string | null; createdAt: string; }

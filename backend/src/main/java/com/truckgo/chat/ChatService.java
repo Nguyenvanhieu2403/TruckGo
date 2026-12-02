@@ -154,8 +154,8 @@ public class ChatService {
 
     String closedReason(Shipment shipment) {
         if (NEVER.contains(shipment.getStatus())) return CLOSED_ENDED;
-        if (shipment.getStatus() == ShipmentStatus.COMPLETED) {
-            Instant done = shipment.getCompletedAt();
+        if (shipment.getStatus() == ShipmentStatus.COMPLETED || shipment.getStatus() == ShipmentStatus.RETURNED) {
+            Instant done = shipment.getStatus() == ShipmentStatus.RETURNED ? shipment.getReturnedAt() : shipment.getCompletedAt();
             return done != null && clock.instant().isAfter(done.plus(properties.openAfterCompletion())) ? CLOSED_ENDED : null;
         }
         boolean hasDriver = shipment.getAssignedDriverId() != null

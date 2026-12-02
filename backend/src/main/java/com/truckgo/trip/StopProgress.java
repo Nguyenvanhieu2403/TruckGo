@@ -30,6 +30,8 @@ public class StopProgress {
     @Column private String note;
     @Column private BigDecimal latitude;
     @Column private BigDecimal longitude;
+    @Column(name = "skip_reason") private String skipReason;
+    @Column(name = "skipped_at") private Instant skippedAt;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version private long version;
@@ -63,6 +65,15 @@ public class StopProgress {
         record(note, fix);
     }
 
+    /** An intermediate stop the driver could not serve (receiver absent, refused…); the reason is mandatory. */
+    public void skip(Instant at, String reason, String note, GeoFix fix) {
+        if (isDone()) throw BusinessRuleException.conflict(TripErrors.STOP_OUT_OF_ORDER, "Điểm này đã hoàn thành hoặc đã bỏ qua");
+        status = StopStatus.SKIPPED;
+        skipReason = reason;
+        skippedAt = at;
+        record(note, fix);
+    }
+
     private void record(String note, GeoFix fix) {
         if (note != null) this.note = note;
         if (fix != null) { latitude = fix.latitude(); longitude = fix.longitude(); }
@@ -81,4 +92,6 @@ public class StopProgress {
     public String getNote() { return note; }
     public BigDecimal getLatitude() { return latitude; }
     public BigDecimal getLongitude() { return longitude; }
+    public String getSkipReason() { return skipReason; }
+    public Instant getSkippedAt() { return skippedAt; }
 }

@@ -61,6 +61,13 @@ public class Shipment {
     @Column(name = "in_transit_at") private Instant inTransitAt;
     @Column(name = "delivered_at") private Instant deliveredAt;
     @Column(name = "completed_at") private Instant completedAt;
+    /** Failed delivery and return (Sprint 8). */
+    @Column(name = "delivery_failed_at") private Instant deliveryFailedAt;
+    @Column(name = "delivery_failure_reason") private String deliveryFailureReason;
+    @Column(name = "delivery_failure_note") private String deliveryFailureNote;
+    @Column(name = "returning_at") private Instant returningAt;
+    @Column(name = "returned_at") private Instant returnedAt;
+    @Column(name = "delivery_attempts", nullable = false) private int deliveryAttempts;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     @Version private long version;
@@ -148,6 +155,37 @@ public class Shipment {
     public void markDelivered(Instant at) { transitionTo(ShipmentStatus.DELIVERED); deliveredAt = at; }
     /** The agreed price becomes the final price when the customer confirms receipt. */
     public void markCompleted(Instant at) { transitionTo(ShipmentStatus.COMPLETED); completedAt = at; finalPrice = estimatedPrice; }
+
+    /** IN_TRANSIT -> DELIVERY_FAILED: the goods could not be handed over at the last stop. */
+    public void markDeliveryFailed(Instant at, String reason, String note) {
+        transitionTo(ShipmentStatus.DELIVERY_FAILED);
+        deliveryFailedAt = at;
+        deliveryFailureReason = reason;
+        deliveryFailureNote = note;
+        deliveryAttempts++;
+    }
+
+    /** DELIVERY_FAILED -> IN_TRANSIT: try the last stop again. The failure stays on record until the next outcome. */
+    public void retryDelivery() { transitionTo(ShipmentStatus.IN_TRANSIT); }
+
+    public void markReturning(Instant at) { transitionTo(ShipmentStatus.RETURNING); returningAt = at; }
+
+    public void markReturned(Instant at) { transitionTo(ShipmentStatus.RETURNED); returnedAt = at; finalPrice = estimatedPrice; }
+
+    /** An admin hands a trip already on the road to another driver (breakdown, illness…). */
+    public void handOverTo(UUID driverId, UUID vehicleId) {
+        if (!status.isTripInProgress() && status != ShipmentStatus.ASSIGNED)
+            throw new ConflictException("Chỉ chuyển tài xế khi đơn đã phân công hoặc đang vận chuyển");
+        assignedDriverId = driverId;
+        assignedVehicleId = vehicleId;
+    }
+
+    public Instant getDeliveryFailedAt() { return deliveryFailedAt; }
+    public String getDeliveryFailureReason() { return deliveryFailureReason; }
+    public String getDeliveryFailureNote() { return deliveryFailureNote; }
+    public Instant getReturningAt() { return returningAt; }
+    public Instant getReturnedAt() { return returnedAt; }
+    public int getDeliveryAttempts() { return deliveryAttempts; }
 
     public void markDeleted(Instant at) {
         if (status != ShipmentStatus.DRAFT) throw new ConflictException("Chỉ có thể xóa đơn nháp");

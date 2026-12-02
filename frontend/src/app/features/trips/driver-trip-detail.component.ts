@@ -3,7 +3,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toApiError } from '../../core/api.service';
-import { DriverTrip, DriverTripApi, MilestonePayload, NextAction, Photo, PhotoPurpose, STOP_STATUS_LABELS } from '../../core/api/trip.api';
+import { DriverTrip, DriverTripApi, FAILURE_REASON_LABELS, FailureReason, MilestonePayload, NextAction, Photo, PhotoPurpose, SKIP_REASON_LABELS, STOP_STATUS_LABELS, SkipReason } from '../../core/api/trip.api';
 import { VEHICLE_TYPE_LABELS } from '../../core/api/account.api';
 import { SelectedService } from '../../core/api/shipment.api';
 import { GEOLOCATION, currentPosition } from '../../core/geo/geolocation';
@@ -40,15 +40,22 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
       @if (t.status === 'COMPLETED') { <div class="alert alert-success">Chuyến đã hoàn thành lúc {{ t.milestones.completedAt | date: 'HH:mm dd/MM/yyyy' }}.</div>
         <app-driver-payment-panel [shipmentId]="t.id" /> }
 
+      @if (t.deliveryFailure && (t.status === 'DELIVERY_FAILED' || t.status === 'RETURNING')) {
+        <div class="alert alert-warn" role="status">Giao không thành công ({{ failureLabels[t.deliveryFailure.reason] }}) lúc {{ t.deliveryFailure.failedAt | date: 'HH:mm dd/MM' }}.
+          @if (t.status === 'RETURNING') { Khách hàng yêu cầu hoàn hàng về điểm lấy hàng. } @else { Đang chờ khách hàng quyết định. }</div>
+      }
+      @if (t.status === 'RETURNED') { <div class="alert alert-info">Đã hoàn hàng lúc {{ t.milestones.returnedAt | date: 'HH:mm dd/MM/yyyy' }}.</div>
+        <app-driver-payment-panel [shipmentId]="t.id" /> }
+
       <div class="detail-grid">
         <div>
-          @if (t.nextAction !== 'NONE') {
+          @if (t.nextAction !== 'NONE' && t.nextAction !== 'AWAIT_DECISION') {
             <section class="card next" aria-labelledby="next-title" data-testid="next-action">
               <h2 id="next-title">Bước tiếp theo</h2>
               <p class="muted">{{ hints[t.nextAction] }}</p>
               @if (nextStop(); as s) { <p><strong>Điểm {{ s.sequenceNo }}:</strong> {{ s.fullAddress }}</p> }
               @if (photoPurpose(); as purpose) {
-                <div class="field"><label for="proof">Ảnh {{ purpose === 'PICKUP_PHOTO' ? 'nhận hàng' : 'giao hàng' }}@if (purpose === 'DELIVERY_PHOTO' && t.deliveryPhotoRequired) { (bắt buộc) } @else { (không bắt buộc) }</label>
+                <div class="field"><label for="proof">Ảnh {{ purpose === 'PICKUP_PHOTO' ? 'nhận hàng' : purpose === 'RETURN_PHOTO' ? 'bàn giao hoàn hàng' : 'giao hàng' }}@if (purpose === 'DELIVERY_PHOTO' && t.deliveryPhotoRequired) { (bắt buộc) } @else { (không bắt buộc) }</label>
                   <input id="proof" type="file" accept="image/jpeg,image/png,image/webp" (change)="upload($event, purpose)" [disabled]="uploading()" />
                   @if (uploading()) { <span class="muted small">Đang tải ảnh…</span> }</div>
                 @if (pending().length) { <app-photo-strip [photos]="pending()" /> }
@@ -59,14 +66,39 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
               @if (needsPhoto()) { <p class="error small">Cần tải ít nhất một ảnh giao hàng.</p> }
             </section>
           }
+          @if (canSkip() || canFail()) {
+            <section class="card" aria-labelledby="problem-title" data-testid="trip-problem">
+              <h2 id="problem-title">{{ canSkip() ? 'Không phục vụ được điểm này?' : 'Không giao được hàng?' }}</h2>
+              @if (!problemOpen()) {
+                <button type="button" class="btn btn-ghost" (click)="problemOpen.set(true)">{{ canSkip() ? 'Bỏ qua điểm dừng' : 'Báo giao không thành công' }}</button>
+              } @else {
+                <div class="field"><label for="problem-reason">Lý do</label>
+                  <select id="problem-reason" [(ngModel)]="problemReason">
+                    @for (r of reasonOptions(); track r.value) { <option [value]="r.value">{{ r.label }}</option> }
+                  </select></div>
+                @if (canFail()) {
+                  <div class="field"><label for="fail-photo">Ảnh minh chứng (không bắt buộc)</label>
+                    <input id="fail-photo" type="file" accept="image/jpeg,image/png,image/webp" (change)="uploadFailure($event)" [disabled]="uploading()" />
+                    @if (failurePhotos().length) { <app-photo-strip [photos]="failurePhotos()" /> }</div>
+                }
+                <div class="field"><label for="problem-note">Ghi chú</label><textarea id="problem-note" rows="2" maxlength="500" [(ngModel)]="problemNote"></textarea></div>
+                @if (problemError()) { <p class="error" role="alert">{{ problemError() }}</p> }
+                <div class="actions-row">
+                  <button type="button" class="btn btn-danger" (click)="reportProblem()" [disabled]="busy() || uploading()">{{ canSkip() ? 'Xác nhận bỏ qua' : 'Xác nhận giao không thành công' }}</button>
+                  <button type="button" class="btn btn-ghost" (click)="problemOpen.set(false)">Đóng</button>
+                </div>
+              }
+            </section>
+          }
           @if (t.status === 'IN_TRANSIT' || t.trackingSession) {
             <app-gps-panel [shipmentId]="t.id" [allowed]="t.trackingAllowed" [session]="t.trackingSession" [policy]="t.trackingPolicy" (changed)="reload()" />
           }
           <section class="card"><h2>Lộ trình</h2>
             <ol class="stops">
               @for (s of t.stops; track s.stopId) {
-                <li [class.current]="s.current" [class.done]="s.status === 'COMPLETED'">
+                <li [class.current]="s.current" [class.done]="s.status === 'COMPLETED'" [class.skipped]="s.status === 'SKIPPED'">
                   <div class="row"><span class="badge" [class.badge--approved]="s.status === 'COMPLETED'" [class.badge--pending_review]="s.status === 'ARRIVED'">{{ stopLabels[s.status] }}</span>
+                    @if (s.skipReason) { <span class="muted small">({{ skipLabels[s.skipReason] }})</span> }
                     <strong>{{ s.sequenceNo }}. {{ s.stopType === 'PICKUP' ? 'Lấy hàng' : 'Giao hàng' }}</strong></div>
                   <div>{{ s.fullAddress }}</div>
                   <div class="muted small">{{ s.contactName }} · @if (tel(s.contactPhone); as href) { <a [href]="href">{{ s.contactPhone }}</a> }
@@ -115,7 +147,7 @@ const MILESTONE_PATHS: Partial<Record<NextAction, 'arrived' | 'pickup' | 'start'
   </main>`,
   styles: [`.detail-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}.next{border-color:#8eb85a}.small{font-size:12px}
   .stops{list-style:none;padding:0;margin:0}.stops li{padding:10px 0 10px 12px;border-left:3px solid #e2e7dc;margin-bottom:6px;font-size:14px;display:flex;flex-direction:column;gap:2px}
-  .stops li.current{border-left-color:#2f6fc4;background:#f4f8fd}.stops li.done{border-left-color:#78a648}.row{display:flex;gap:8px;align-items:center}
+  .stops li.current{border-left-color:#2f6fc4;background:#f4f8fd}.stops li.done{border-left-color:#78a648}.stops li.skipped{border-left-color:#c98a2b;opacity:.8}.row{display:flex;gap:8px;align-items:center}
   .dl.compact{grid-template-columns:100px minmax(0,1fr)}.svc{margin:4px 0;font-size:14px}.checkbox{display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0 12px}
   .timeline{list-style:none;padding:0;margin:0}.timeline li{display:flex;flex-direction:column;gap:2px;padding:8px 0 8px 14px;border-left:2px solid #cfe0bd;font-size:13px}
   @media(max-width:900px){.detail-grid{grid-template-columns:minmax(0,1fr)}}`],
@@ -151,8 +183,59 @@ export class DriverTripDetailComponent implements OnInit {
   });
   protected readonly photoPurpose = computed<PhotoPurpose | null>(() => {
     const a = this.trip()?.nextAction;
-    return a === 'CONFIRM_PICKUP' ? 'PICKUP_PHOTO' : a === 'DELIVER' ? 'DELIVERY_PHOTO' : null;
+    return a === 'CONFIRM_PICKUP' ? 'PICKUP_PHOTO' : a === 'DELIVER' ? 'DELIVERY_PHOTO' : a === 'CONFIRM_RETURN' ? 'RETURN_PHOTO' : null;
   });
+  protected readonly skipLabels = SKIP_REASON_LABELS;
+  protected readonly failureLabels = FAILURE_REASON_LABELS;
+  protected readonly skipReasons = Object.keys(SKIP_REASON_LABELS) as SkipReason[];
+  protected readonly failureReasons = Object.keys(FAILURE_REASON_LABELS) as FailureReason[];
+  protected readonly reasonOptions = computed(() => this.canSkip()
+    ? this.skipReasons.map(value => ({ value: value as string, label: SKIP_REASON_LABELS[value] }))
+    : this.failureReasons.map(value => ({ value: value as string, label: FAILURE_REASON_LABELS[value] })));
+  protected readonly problemOpen = signal(false);
+  protected readonly problemError = signal<string | null>(null);
+  protected readonly failurePhotos = signal<Photo[]>([]);
+  protected problemReason = '';
+  protected problemNote = '';
+  /** The next stop is an intermediate delivery (not the pickup, not the last stop). */
+  protected readonly canSkip = computed(() => {
+    const t = this.trip();
+    if (!t || t.status !== 'IN_TRANSIT' || !t.nextStopId) return false;
+    const idx = t.stops.findIndex(s => s.stopId === t.nextStopId);
+    return idx > 0 && idx < t.stops.length - 1 && (t.nextAction === 'ARRIVE_STOP' || t.nextAction === 'COMPLETE_STOP');
+  });
+  protected readonly canFail = computed(() => this.trip()?.status === 'IN_TRANSIT' && this.trip()?.nextAction === 'DELIVER');
+
+  uploadFailure(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    this.uploading.set(true);
+    this.api.upload(this.id, 'FAILED_DELIVERY_PHOTO', file).subscribe({
+      next: photo => { this.uploading.set(false); this.failurePhotos.update(l => [...l, photo]); input.value = ''; },
+      error: (e: unknown) => { this.uploading.set(false); this.toast.error(toApiError(e).message); input.value = ''; },
+    });
+  }
+
+  reportProblem(): void {
+    const t = this.trip();
+    if (!t || this.busy()) return;
+    const skip = this.canSkip();
+    const reason = this.problemReason || (skip ? this.skipReasons[0] : this.failureReasons[0]);
+    const note = this.problemNote.trim() || null;
+    this.busy.set(true);
+    this.problemError.set(null);
+    const request = skip
+      ? this.api.skipStop(t.id, t.nextStopId!, reason as SkipReason, note)
+      : this.api.deliveryFailed(t.id, { reason: reason as FailureReason, note, attachments: this.failurePhotos().map(p => p.id) });
+    request.subscribe({
+      next: updated => {
+        this.busy.set(false); this.trip.set(updated); this.problemOpen.set(false); this.problemNote = ''; this.problemReason = ''; this.failurePhotos.set([]);
+        this.toast.success(skip ? 'Đã bỏ qua điểm dừng.' : 'Đã báo giao không thành công. Khách hàng sẽ chọn giao lại hoặc hoàn hàng.');
+      },
+      error: (e: unknown) => { this.busy.set(false); this.problemError.set(toApiError(e).message); },
+    });
+  }
   protected readonly needsPhoto = computed(() => this.trip()?.nextAction === 'DELIVER' && !!this.trip()?.deliveryPhotoRequired && this.pending().length === 0);
 
   private get id(): string { return this.route.snapshot.paramMap.get('shipmentId') ?? ''; }
@@ -190,6 +273,7 @@ export class DriverTripDetailComponent implements OnInit {
     const label = NEXT_ACTION_LABELS[t.nextAction];
     const request = t.nextAction === 'ARRIVE_STOP' || t.nextAction === 'COMPLETE_STOP'
       ? this.api.stop(t.id, t.nextStopId!, t.nextAction === 'ARRIVE_STOP' ? 'arrive' : 'complete', body)
+      : t.nextAction === 'CONFIRM_RETURN' ? this.api.returned(t.id, body)
       : this.api.act(t.id, MILESTONE_PATHS[t.nextAction]!, body);
     request.subscribe({
       next: updated => {

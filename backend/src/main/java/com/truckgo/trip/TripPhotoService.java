@@ -29,7 +29,9 @@ public class TripPhotoService {
             AttachmentFileType.PICKUP_PHOTO, EnumSet.of(ShipmentStatus.ASSIGNED, ShipmentStatus.DRIVER_ARRIVED),
             AttachmentFileType.DELIVERY_PHOTO, EnumSet.of(ShipmentStatus.IN_TRANSIT),
             AttachmentFileType.INCIDENT_PHOTO, EnumSet.of(ShipmentStatus.ASSIGNED, ShipmentStatus.DRIVER_ARRIVED, ShipmentStatus.PICKED_UP,
-                    ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERED));
+                    ShipmentStatus.IN_TRANSIT, ShipmentStatus.DELIVERY_FAILED, ShipmentStatus.RETURNING, ShipmentStatus.DELIVERED),
+            AttachmentFileType.FAILED_DELIVERY_PHOTO, EnumSet.of(ShipmentStatus.IN_TRANSIT),
+            AttachmentFileType.RETURN_PHOTO, EnumSet.of(ShipmentStatus.RETURNING));
 
     private final DriverProfileRepository drivers;
     private final TripQueryService queries;
@@ -48,13 +50,13 @@ public class TripPhotoService {
 
     /** Not transactional: the attachment pipeline checks under the order's lock but uploads without holding it. */
     public PhotoView upload(UUID userId, UUID shipmentId, AttachmentFileType purpose, MultipartFile file) {
-        if (purpose == null || !purpose.isTripPhoto()) throw new IllegalArgumentException("purpose phải là PICKUP_PHOTO, DELIVERY_PHOTO hoặc INCIDENT_PHOTO");
+        if (purpose == null || !purpose.isTripPhoto()) throw new IllegalArgumentException("purpose phải là PICKUP_PHOTO, DELIVERY_PHOTO, INCIDENT_PHOTO, FAILED_DELIVERY_PHOTO hoặc RETURN_PHOTO");
         DriverProfile driver = drivers.findByUserId(userId).orElseThrow(TripTransitionService::notFound);
         ShipmentAttachment a = storage.store(shipmentId, file, purpose, userId, shipment -> {
             if (!shipment.isAssignedTo(driver.getId())) throw TripTransitionService.notFound();
             if (!ALLOWED.get(purpose).contains(shipment.getStatus()))
                 throw BusinessRuleException.conflict(TripErrors.INVALID_TRIP_STATUS, "Không thể tải loại ảnh này khi chuyến ở trạng thái " + shipment.getStatus());
-            if (attachments.countByShipmentIdAndFileTypeNot(shipmentId, AttachmentFileType.GOODS_PHOTO) >= properties.maxTripPhotos())
+            if (attachments.countByShipmentIdAndFileTypeIn(shipmentId, AttachmentFileType.TRIP_PHOTOS) >= properties.maxTripPhotos())
                 throw BusinessRuleException.conflict(TripErrors.INVALID_TRIP_STATUS, "Mỗi chuyến tối đa " + properties.maxTripPhotos() + " ảnh");
         });
         return new PhotoView(a.getId(), a.getFileType(), a.getFileName(), a.getFileSize(), a.getCreatedAt(),

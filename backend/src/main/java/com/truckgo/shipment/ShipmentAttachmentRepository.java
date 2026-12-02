@@ -14,4 +14,6 @@ public interface ShipmentAttachmentRepository extends JpaRepository<ShipmentAtta
     long countByShipmentIdAndFileTypeNot(UUID shipmentId, AttachmentFileType fileType);
     List<ShipmentAttachment> findByShipmentIdAndFileTypeOrderByCreatedAt(UUID shipmentId, AttachmentFileType fileType);
     List<ShipmentAttachment> findByShipmentIdAndFileTypeNotOrderByCreatedAt(UUID shipmentId, AttachmentFileType fileType);
+    List<ShipmentAttachment> findByShipmentIdAndFileTypeInOrderByCreatedAt(UUID shipmentId, java.util.Collection<AttachmentFileType> fileTypes);
+    long countByShipmentIdAndFileTypeIn(UUID shipmentId, java.util.Collection<AttachmentFileType> fileTypes);
 }

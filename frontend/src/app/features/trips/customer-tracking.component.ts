@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subscription, interval } from 'rxjs';
 import { toApiError } from '../../core/api.service';
-import { CustomerTrip, CustomerTripApi, Incident, STOP_STATUS_LABELS, TRACKING_STATE_LABELS, Tracking } from '../../core/api/trip.api';
+import { CustomerTrip, CustomerTripApi, FAILURE_REASON_LABELS, FailureDecision, Incident, SKIP_REASON_LABELS, STOP_STATUS_LABELS, TRACKING_STATE_LABELS, Tracking } from '../../core/api/trip.api';
 import { VEHICLE_TYPE_LABELS } from '../../core/api/account.api';
 import { StreamStatus, TripStreamClient } from '../../core/trip-stream';
 import { TripMapComponent } from '../../shared/map/trip-map.component';
@@ -35,6 +35,20 @@ const ACTIVE = new Set(['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT',
         <span class="muted small" data-testid="stream-status">{{ streamStatus() === 'open' ? 'Đang nhận cập nhật trực tiếp' : 'Tự làm mới mỗi 15 giây' }}</span></div>
         <app-shipment-status [status]="t.status" /></div>
 
+      @if (t.status === 'DELIVERY_FAILED' && t.deliveryFailure; as f) {
+        <section class="card confirm" aria-labelledby="fail-title" data-testid="failure-decision">
+          <h2 id="fail-title">Giao hàng không thành công</h2>
+          <p>Tài xế báo không giao được lúc {{ f.failedAt | date: 'HH:mm dd/MM' }}: <strong>{{ failureLabels[f.reason] }}</strong>@if (f.note) { – {{ f.note }} }.</p>
+          <p class="muted">Chọn giao lại (hãy liên hệ người nhận trước) hoặc hoàn hàng về điểm lấy hàng. Chi phí vận chuyển vẫn được tính khi hoàn hàng.</p>
+          <div class="field"><label for="decision-note">Ghi chú cho tài xế (không bắt buộc)</label><textarea id="decision-note" rows="2" maxlength="500" [(ngModel)]="decisionNote"></textarea></div>
+          <div class="actions-row">
+            <button type="button" class="btn btn-primary" (click)="decide('RETRY')" [disabled]="busy()">Giao lại</button>
+            <button type="button" class="btn btn-ghost" (click)="decide('RETURN')" [disabled]="busy()">Hoàn hàng</button>
+          </div>
+        </section>
+      }
+      @if (t.status === 'RETURNING') { <div class="alert alert-info">Tài xế đang mang hàng về điểm lấy hàng.</div> }
+      @if (t.status === 'RETURNED') { <div class="alert alert-info">Hàng đã được hoàn về điểm lấy hàng lúc {{ t.milestones.returnedAt | date: 'HH:mm dd/MM/yyyy' }}.</div> }
       @if (t.status === 'DELIVERED' && t.confirmation; as c) {
         <section class="card confirm" aria-labelledby="otp-title" data-testid="confirm-delivery">
           <h2 id="otp-title">Xác nhận đã nhận hàng</h2>
@@ -74,7 +88,7 @@ const ACTIVE = new Set(['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT',
           </section>
           <section class="card"><h2>Điểm dừng</h2>
             <ol class="stops">@for (s of t.stops; track s.stopId) {
-              <li [class.current]="s.current" [class.done]="s.status === 'COMPLETED'"><strong>{{ s.sequenceNo }}. {{ s.stopType === 'PICKUP' ? 'Lấy hàng' : 'Giao hàng' }}</strong> · {{ stopLabels[s.status] }}
+              <li [class.current]="s.current" [class.done]="s.status === 'COMPLETED'"><strong>{{ s.sequenceNo }}. {{ s.stopType === 'PICKUP' ? 'Lấy hàng' : 'Giao hàng' }}</strong> · {{ stopLabels[s.status] }}@if (s.skipReason) { ({{ skipLabels[s.skipReason] }}) }
                 <div>{{ s.fullAddress }}</div>
                 @if (s.arrivedAt) { <div class="muted small">Đến {{ s.arrivedAt | date: 'HH:mm dd/MM' }}@if (s.departedAt) { · xong {{ s.departedAt | date: 'HH:mm dd/MM' }} }</div> }
                 @if (s.progressNote) { <em class="muted small">{{ s.progressNote }}</em> }</li>
@@ -87,7 +101,8 @@ const ACTIVE = new Set(['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT',
             <dl class="dl compact">
               <dt>Tài xế</dt><dd>{{ t.driver?.fullName || '—' }}@if (tel(t.driver?.phone ?? null); as href) { <br><a [href]="href">{{ t.driver?.phone }}</a> }</dd>
               @if (t.vehicle; as v) { <dt>Xe</dt><dd>{{ v.plateNumber }} · {{ vehicleLabels[v.vehicleType] }}</dd> }
-              <dt>Dự kiến đến</dt><dd>{{ t.estimatedArrival ? (t.estimatedArrival | date: 'HH:mm dd/MM') : 'Chưa có dữ liệu tin cậy' }}</dd>
+              <dt>Dự kiến đến</dt><dd>@if (t.eta; as e) { khoảng {{ e.estimatedArrival | date: 'HH:mm dd/MM' }} · còn ~{{ e.distanceKm | number: '1.0-1' }} km
+                <div class="muted" style="font-size:12px">{{ e.basis }}</div> } @else { Chưa có dữ liệu tin cậy }</dd>
             </dl>
           </section>
           <section class="card"><h2>Mốc vận chuyển</h2>
@@ -109,6 +124,20 @@ const ACTIVE = new Set(['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT',
 })
 export class CustomerTrackingComponent implements OnInit {
   private readonly api = inject(CustomerTripApi);
+  protected readonly failureLabels = FAILURE_REASON_LABELS;
+  protected readonly skipLabels = SKIP_REASON_LABELS;
+  protected decisionNote = '';
+
+  decide(decision: FailureDecision): void {
+    const t = this.trip();
+    if (!t || this.busy()) return;
+    this.busy.set(true);
+    this.api.decide(t.id, decision, this.decisionNote.trim() || null).subscribe({
+      next: updated => { this.busy.set(false); this.trip.set(updated); this.decisionNote = '';
+        this.toast.success(decision === 'RETRY' ? 'Đã yêu cầu giao lại.' : 'Đã yêu cầu hoàn hàng.'); },
+      error: (e: unknown) => { this.busy.set(false); this.toast.error(toApiError(e).message); },
+    });
+  }
   private readonly stream = inject(TripStreamClient);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);

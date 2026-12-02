@@ -172,7 +172,8 @@ class MarketplaceIntegrationTest extends IntegrationTestSupport {
         assertThat(shipment.get("status").asText()).isEqualTo("ASSIGNED");
         assertThat(shipment.at("/assignment/driverId").asText()).isEqualTo(a.profileId());
         assertThat(shipment.at("/assignment/applicationId").asText()).isEqualTo(appA);
-        assertThat(shipment.at("/actions/cancellable").asBoolean()).isFalse();
+        // Sprint 8: an assigned order can still be cancelled until the driver arrives.
+        assertThat(shipment.at("/actions/cancellable").asBoolean()).isTrue();
         assertThat(jdbc.queryForObject("select status from driver_shipment_applications where id = ?::uuid", String.class, appB)).isEqualTo("REJECTED");
         assertThat(jdbc.queryForObject("select count(*) from shipment_assignment_histories where shipment_id = ?::uuid", Long.class, id)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from shipment_status_histories where shipment_id = ?::uuid and new_status = 'ASSIGNED'", Long.class, id)).isEqualTo(1);
@@ -195,7 +196,11 @@ class MarketplaceIntegrationTest extends IntegrationTestSupport {
         apply(late, id, late.vehicleId()).andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("SHIPMENT_ALREADY_ASSIGNED"));
         send(post("/api/v1/driver/applications/" + appA + "/withdraw"), a.session(), Map.of())
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.data.code").value("APPLICATION_NOT_PENDING"));
-        send(post("/api/v1/shipments/" + id + "/cancel"), customer, Map.of("reason", "Đổi ý")).andExpect(status().isConflict());
+        // Cancelling the assigned order releases the driver (Sprint 8).
+        send(post("/api/v1/shipments/" + id + "/cancel"), customer, Map.of("reason", "Đổi ý")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        assertThat(jdbc.queryForObject("select count(*) from shipment_assignments where shipment_id = ?::uuid and status = 'ACTIVE'", Long.class, id)).isZero();
+        assertThat(notificationTypes(a.session())).contains("ASSIGNMENT_RELEASED");
     }
 
     @Test void concurrentAcceptsAssignExactlyOneDriver() throws Exception {

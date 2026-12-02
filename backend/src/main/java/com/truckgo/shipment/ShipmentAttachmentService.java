@@ -131,7 +131,9 @@ public class ShipmentAttachmentService {
     @Transactional(readOnly = true)
     public List<AttachmentResponse> list(AuthenticatedUser viewer, UUID shipmentId) {
         Shipment shipment = shipments.requireViewable(viewer, shipmentId);
-        return attachments.findByShipmentIdOrderByCreatedAt(shipmentId).stream().map(a -> mapper.attachment(shipment, a)).toList();
+        return attachments.findByShipmentIdOrderByCreatedAt(shipmentId).stream()
+                .filter(a -> a.getFileType() != AttachmentFileType.CHAT_IMAGE && a.getFileType() != AttachmentFileType.DISPUTE_PHOTO)
+                .map(a -> mapper.attachment(shipment, a)).toList();
     }
 
     @Transactional

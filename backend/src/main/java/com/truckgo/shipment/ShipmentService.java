@@ -116,7 +116,8 @@ public class ShipmentService {
         List<ShipmentAttachment> photos = attachments.findByShipmentIdAndFileTypeOrderByCreatedAt(shipmentId, AttachmentFileType.GOODS_PHOTO);
         attachments.deleteAll(photos);
         deletions.enqueue(photos.stream().map(ShipmentAttachment::getFileKey).toList(), StorageDeletionTask.Reason.SHIPMENT_CANCELLED, shipmentId);
-        if (previous == ShipmentStatus.PUBLISHED)
+        // Closes open applications and, for an assigned order, releases its drivers (who are told why).
+        if (previous == ShipmentStatus.PUBLISHED || previous == ShipmentStatus.ASSIGNED)
             events.publishEvent(new ShipmentCancelledEvent(shipment.getId(), customerId, shipment.getShipmentCode(), reason.trim()));
         log.info("Shipment cancelled shipmentId={} from={}", shipment.getId(), previous);
         return detail(shipment, true);
