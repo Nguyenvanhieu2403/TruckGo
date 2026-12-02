@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { API_BASE, ApiResponse, PageResponse } from '../api.service';
 import { ShipmentStatus } from './shipment.api';
-import { LocationAck, LocationPayload, MilestonePayload, Photo, PhotoPurpose, Tracking, TrackingPolicy, TripVehicle } from './trip.api';
+import { EtaView, LocationAck, LocationPayload, MilestonePayload, Photo, PhotoPurpose, Tracking, TrackingPolicy, TripVehicle } from './trip.api';
 
 export type LegStatus = 'ASSIGNED' | 'ARRIVED' | 'PICKED_UP' | 'IN_TRANSIT' | 'DELIVERED' | 'CONFIRMED';
 export type LegStep = 'arrived' | 'pickup' | 'start' | 'deliver' | 'tracking-pause' | 'tracking-resume';
@@ -12,7 +12,7 @@ export interface LegPosition { state: 'NOT_STARTED' | 'LIVE' | 'STALE' | 'OFFLIN
 export interface Leg {
   id: string; slotNo: number; status: LegStatus; driverName: string | null; driverPhone: string | null; vehicle: TripVehicle | null;
   arrivedAt: string | null; pickedUpAt: string | null; startedAt: string | null; deliveredAt: string | null; confirmedAt: string | null;
-  position: LegPosition; codePending: boolean; codeExpiresAt: string | null; attemptsLeft: number; codeLocked: boolean; resendAvailableAt: string | null; photos: Photo[];
+  position: LegPosition; codePending: boolean; codeExpiresAt: string | null; attemptsLeft: number; codeLocked: boolean; resendAvailableAt: string | null; photos: Photo[]; eta: EtaView | null;
 }
 export interface LeadVehicle { driverName: string | null; driverPhone: string | null; vehicle: TripVehicle | null; status: ShipmentStatus; confirmed: boolean; tracking: Tracking; }
 export interface VehiclesView { shipmentId: string; shipmentCode: string; status: ShipmentStatus; vehicleCount: number; lead: LeadVehicle; legs: Leg[]; waitingVehicles: number; }

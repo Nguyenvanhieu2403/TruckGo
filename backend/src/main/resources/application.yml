@@ -186,6 +186,12 @@ app:
     require-delivery-photo: ${TRIP_REQUIRE_DELIVERY_PHOTO:false}
     max-trip-photos: ${TRIP_MAX_PHOTOS:20}
   tracking:
+    # ETA: real road route from MAPS_ROUTE_PROVIDER (google/mapbox/osrm) when configured, else straight line x road factor.
+    eta-average-speed-kmh: ${ETA_AVERAGE_SPEED_KMH:35}
+    eta-road-factor: ${ETA_ROAD_FACTOR:1.3}
+    # Reuse the last route while the vehicle moved less than this / for at most this long (saves provider quota).
+    eta-reroute-meters: ${ETA_REROUTE_METERS:500}
+    eta-refresh: ${ETA_REFRESH:3m}
     min-interval: ${TRACKING_MIN_INTERVAL:3s}
     live-threshold: ${TRACKING_LIVE_THRESHOLD:60s}
     stale-threshold: ${TRACKING_STALE_THRESHOLD:5m}

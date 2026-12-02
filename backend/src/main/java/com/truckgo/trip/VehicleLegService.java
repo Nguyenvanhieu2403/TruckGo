@@ -73,7 +73,7 @@ public class VehicleLegService {
     public record LegView(UUID id, int slotNo, VehicleLeg.Status status, String driverName, String driverPhone, VehicleView vehicle,
                           Instant arrivedAt, Instant pickedUpAt, Instant startedAt, Instant deliveredAt, Instant confirmedAt,
                           LegPosition position, boolean codePending, Instant codeExpiresAt, int attemptsLeft, boolean codeLocked,
-                          Instant resendAvailableAt, List<PhotoView> photos) { }
+                          Instant resendAvailableAt, List<PhotoView> photos, com.truckgo.trip.dto.TripDtos.EtaView eta) { }
     public record LeadView(String driverName, String driverPhone, VehicleView vehicle, ShipmentStatus status, boolean confirmed, TrackingView tracking) { }
     public record VehiclesView(UUID shipmentId, String shipmentCode, ShipmentStatus status, int vehicleCount, LeadView lead, List<LegView> legs, long waitingVehicles) { }
     public record DriverLegDetail(UUID shipmentId, String shipmentCode, ShipmentStatus orderStatus, Instant pickupTime, Instant deliveryDeadline,
@@ -103,6 +103,10 @@ public class VehicleLegService {
     private final TrackingProperties trackingProperties;
     private final TripProperties tripProperties;
     private final Clock clock;
+    private EtaEstimator eta;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEta(EtaEstimator eta) { this.eta = eta; }
 
     public VehicleLegService(VehicleLegRepository legs, VehicleLegLocationRepository locations, VehicleLegGate gate, ShipmentRepository shipments,
                              ShipmentAssignmentRepository assignments, DriverProfileRepository drivers, UserRepository users, VehicleRepository vehicles,
@@ -410,7 +414,7 @@ public class VehicleLegService {
         LeadView lead = new LeadView(leadUser == null ? null : leadUser.getFullName(), leadUser == null ? null : leadUser.getPhone(),
                 TripQueryService.vehicle(s.getAssignedVehicleId() == null ? null : vehicles.findById(s.getAssignedVehicleId()).orElse(null)),
                 s.getStatus(), leadConfirmed, tracking.current(s));
-        List<LegView> views = rows.stream().map(l -> view(l, "/api/v1/shipments/" + s.getId() + "/attachments/")).toList();
+        List<LegView> views = rows.stream().map(l -> view(s, l, "/api/v1/shipments/" + s.getId() + "/attachments/")).toList();
         long waiting = rows.stream().filter(l -> !l.isDone()).count();
         return new VehiclesView(s.getId(), s.getShipmentCode(), s.getStatus(), s.getVehicleCount(), lead, views, waiting);
     }
@@ -431,10 +435,10 @@ public class VehicleLegService {
         return new DriverLegDetail(s.getId(), s.getShipmentCode(), s.getStatus(), s.getPickupTime(), s.getDeliveryDeadline(),
                 customer == null ? null : customer.getFullName(), customer == null ? null : customer.getPhone(),
                 leadUser == null ? null : leadUser.getFullName(), leadUser == null ? null : leadUser.getPhone(), stops,
-                view(leg, "/api/v1/driver/legs/" + s.getId() + "/photos/"), next, tripProperties.requireDeliveryPhoto(), tracking.policy());
+                view(s, leg, "/api/v1/driver/legs/" + s.getId() + "/photos/"), next, tripProperties.requireDeliveryPhoto(), tracking.policy());
     }
 
-    private LegView view(VehicleLeg l, String photoPrefix) {
+    private LegView view(Shipment s, VehicleLeg l, String photoPrefix) {
         Instant now = clock.instant();
         User u = drivers.findById(l.getDriverId()).flatMap(d -> users.findById(d.getUserId())).orElse(null);
         List<UUID> photoIds = milestoneAttachments.findByLegId(l.getId()).stream().map(MilestoneAttachment::getAttachmentId).toList();
@@ -443,10 +447,16 @@ public class VehicleLegService {
         boolean pending = l.getStatus() == VehicleLeg.Status.DELIVERED && l.getOtpHash() != null && !l.isCodeExpiredAt(now) && !l.isCodeLocked();
         Instant resendAt = l.getStatus() != VehicleLeg.Status.DELIVERED || l.getOtpSendCount() >= tripProperties.otpMaxSends() || l.getOtpLastSentAt() == null
                 ? null : l.getOtpLastSentAt().plus(tripProperties.otpResendCooldown());
+        LegPosition position = position(l, now);
+        com.truckgo.trip.dto.TripDtos.EtaView arrival = null;
+        if (eta != null && ("LIVE".equals(position.state()) || "STALE".equals(position.state()))) {
+            ShipmentStop target = sortedStops(s).getLast();
+            arrival = eta.estimate("leg:" + l.getId() + ":" + target.getId(), position.latitude(), position.longitude(), position.recordedAt(), target.getLatitude(), target.getLongitude());
+        }
         return new LegView(l.getId(), l.getSlotNo(), l.getStatus(), u == null ? null : u.getFullName(), u == null ? null : u.getPhone(),
                 TripQueryService.vehicle(vehicles.findById(l.getVehicleId()).orElse(null)), l.getArrivedAt(), l.getPickedUpAt(), l.getStartedAt(),
-                l.getDeliveredAt(), l.getConfirmedAt(), position(l, now), pending, l.getOtpExpiresAt(), l.codeAttemptsLeft(),
-                l.getStatus() == VehicleLeg.Status.DELIVERED && l.isCodeLocked(), resendAt, photos);
+                l.getDeliveredAt(), l.getConfirmedAt(), position, pending, l.getOtpExpiresAt(), l.codeAttemptsLeft(),
+                l.getStatus() == VehicleLeg.Status.DELIVERED && l.isCodeLocked(), resendAt, photos, arrival);
     }
 
     /** Same LIVE/STALE/OFFLINE rule as the lead's tracking; coordinates only while this vehicle is in transit. */

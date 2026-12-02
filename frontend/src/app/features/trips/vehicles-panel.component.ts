@@ -41,6 +41,7 @@ const ACTIVE = ['ASSIGNED', 'DRIVER_ARRIVED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVE
               Vị trí: <a [href]="'https://www.google.com/maps?q=' + l.position.latitude + ',' + l.position.longitude" target="_blank" rel="noopener">{{ l.position.latitude }}, {{ l.position.longitude }}</a>
               ({{ positionLabel(l) }})
             } @else if (l.status === 'IN_TRANSIT') { Chưa có vị trí ({{ positionLabel(l) }}). }
+            @if (l.eta; as e) { <br>Dự kiến đến điểm giao {{ e.estimatedArrival | date: 'HH:mm dd/MM' }} · còn {{ e.distanceKm }} km <span class="muted">({{ e.basis }})</span> }
           </div>
           @if (l.photos.length) { <app-photo-strip [photos]="l.photos" /> }
           @if (l.status === 'DELIVERED') {
