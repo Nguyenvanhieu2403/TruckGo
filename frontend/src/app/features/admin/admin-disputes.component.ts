@@ -39,7 +39,7 @@ import { formatVnd } from '../../shared/money';
               @if (withRefund) {
                 <div class="form-grid">
                   <div class="field"><label>Số tiền hoàn (₫)</label><input type="number" min="1" [(ngModel)]="refundAmount" /></div>
-                  <div class="field"><label>Hình thức</label><select [(ngModel)]="refundMethod"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option></select></div>
+                  <div class="field"><label>Hình thức</label><select [(ngModel)]="refundMethod"><option value="BANK_TRANSFER">Chuyển khoản</option><option value="CASH">Tiền mặt</option><option value="ONLINE">Qua cổng thanh toán đã dùng (VNPay/MoMo/ZaloPay)</option></select></div>
                   <div class="field"><label>Mã giao dịch</label><input maxlength="100" [(ngModel)]="refundReference" /></div>
                   <div class="field"><label>Trừ vào ví tài xế (₫)</label><input type="number" min="0" [(ngModel)]="driverDeduction" /></div>
                 </div>

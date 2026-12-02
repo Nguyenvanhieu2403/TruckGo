@@ -18,6 +18,8 @@ export const routes: Routes = [
     path: '', component: AppShellComponent, canActivate: [authGuard],
     children: [
       { path: 'payment/vnpay-return', loadComponent: () => import('./features/payments/vnpay-return.component').then(m => m.VnpayReturnComponent) },
+      { path: 'payment/momo-return', data: { provider: 'momo' }, loadComponent: () => import('./features/payments/vnpay-return.component').then(m => m.VnpayReturnComponent) },
+      { path: 'payment/zalopay-return', data: { provider: 'zalopay' }, loadComponent: () => import('./features/payments/vnpay-return.component').then(m => m.VnpayReturnComponent) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent) },
       {
         path: 'customer', canActivate: [roleGuard('CUSTOMER')],

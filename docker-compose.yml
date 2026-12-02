@@ -121,6 +121,20 @@ services:
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
       VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-}
+      VNPAY_API_URL: ${VNPAY_API_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+      MOMO_PARTNER_CODE: ${MOMO_PARTNER_CODE:-}
+      MOMO_ACCESS_KEY: ${MOMO_ACCESS_KEY:-}
+      MOMO_SECRET_KEY: ${MOMO_SECRET_KEY:-}
+      MOMO_ENDPOINT: ${MOMO_ENDPOINT:-https://test-payment.momo.vn}
+      MOMO_RETURN_URL: ${MOMO_RETURN_URL:-}
+      MOMO_IPN_URL: ${MOMO_IPN_URL:-}
+      MOMO_REQUEST_TYPE: ${MOMO_REQUEST_TYPE:-captureWallet}
+      ZALOPAY_APP_ID: ${ZALOPAY_APP_ID:-}
+      ZALOPAY_KEY1: ${ZALOPAY_KEY1:-}
+      ZALOPAY_KEY2: ${ZALOPAY_KEY2:-}
+      ZALOPAY_ENDPOINT: ${ZALOPAY_ENDPOINT:-https://sb-openapi.zalopay.vn}
+      ZALOPAY_RETURN_URL: ${ZALOPAY_RETURN_URL:-}
+      ZALOPAY_CALLBACK_URL: ${ZALOPAY_CALLBACK_URL:-}
       DISPUTE_WINDOW: ${DISPUTE_WINDOW:-30d}
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
       # Defaults point at the bundled MinIO. To use AWS S3 / R2 / Spaces, set S3_ENDPOINT, S3_REGION, S3_BUCKET,

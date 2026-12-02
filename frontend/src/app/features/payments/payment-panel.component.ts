@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, Payment, PaymentApi } from '../../core/api/payment.api';
+import { PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, Payment, PaymentApi, OnlineProvider } from '../../core/api/payment.api';
 import { toApiError } from '../../core/api.service';
 import { formatVnd } from '../../shared/money';
 import { ToastService } from '../../shared/toast.service';
@@ -27,8 +27,12 @@ import { ToastService } from '../../shared/toast.service';
       @if (p.status === 'PENDING') {
         @if (p.rejectionReason) { <div class="alert alert-warn" style="margin-top:12px">Chuyển khoản trước chưa được xác nhận: {{ p.rejectionReason }}</div> }
         @if (onlineEnabled()) {
-          <p style="margin:14px 0 6px"><strong>Thanh toán trực tuyến:</strong> thẻ ATM, thẻ quốc tế, QR ngân hàng qua VNPay.</p>
-          <button class="btn btn-primary" type="button" (click)="payOnline(p)" [disabled]="busy()">Thanh toán qua VNPay</button>
+          <p style="margin:14px 0 6px"><strong>Thanh toán trực tuyến:</strong></p>
+          <div class="actions-row">
+            @for (o of providers(); track o.code) {
+              <button class="btn btn-primary" type="button" (click)="payOnline(p, o.code)" [disabled]="busy()" [title]="o.label">Thanh toán qua {{ short(o.code) }}</button>
+            }
+          </div>
         }
         <p style="margin:14px 0 6px"><strong>Trả tiền mặt:</strong> đưa tài xế {{ vnd(p.amount) }}; tài xế sẽ xác nhận trong ứng dụng.</p>
         @if (p.bank; as b) {
@@ -61,10 +65,12 @@ export class PaymentPanelComponent implements OnInit {
   protected readonly methodLabels = PAYMENT_METHOD_LABELS;
   protected readonly vnd = formatVnd;
   protected readonly onlineEnabled = signal(false);
+  protected readonly providers = signal<{ code: OnlineProvider; label: string }[]>([]);
+  protected short(code: OnlineProvider): string { return { VNPAY: 'VNPay', MOMO: 'MoMo', ZALOPAY: 'ZaloPay' }[code]; }
 
-  protected payOnline(p: Payment): void {
+  protected payOnline(p: Payment, provider?: OnlineProvider): void {
     this.busy.set(true);
-    this.api.startOnline(p.shipmentId).subscribe({
+    this.api.startOnline(p.shipmentId, provider).subscribe({
       next: r => { window.location.assign(r.redirectUrl); },
       error: (e: unknown) => { this.busy.set(false); this.toast.error(toApiError(e).message); },
     });
@@ -72,7 +78,10 @@ export class PaymentPanelComponent implements OnInit {
   protected reference = '';
 
   ngOnInit(): void {
-    this.api.onlineOptions().subscribe({ next: o => this.onlineEnabled.set(o.enabled), error: () => this.onlineEnabled.set(false) });
+    this.api.onlineOptions().subscribe({
+      next: o => { this.onlineEnabled.set(o.enabled); this.providers.set(o.providers ?? (o.provider ? [{ code: o.provider, label: o.provider }] : [])); },
+      error: () => this.onlineEnabled.set(false),
+    });
     this.api.customer(this.shipmentId()).subscribe({ next: p => this.payment.set(p), error: (e: unknown) => this.error.set(toApiError(e).message) });
   }
 

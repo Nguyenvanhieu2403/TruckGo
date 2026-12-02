@@ -25,6 +25,9 @@ public class PaymentRefund {
     @Column(name = "dispute_id", updatable = false) private UUID disputeId;
     @Column(name = "created_by", nullable = false, updatable = false) private UUID createdBy;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    @Column(updatable = false) private String gateway;
+    @Column(name = "gateway_refund_id", updatable = false) private String gatewayRefundId;
+    @Column(name = "gateway_status", updatable = false) private String gatewayStatus;
 
     protected PaymentRefund() { }
 
@@ -54,4 +57,15 @@ public class PaymentRefund {
     public UUID getDisputeId() { return disputeId; }
     public UUID getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
+
+    /** Set before the row is first saved, for refunds sent through an online gateway. */
+    void viaGateway(String gateway, String refundId, String status) {
+        this.gateway = gateway;
+        this.gatewayRefundId = refundId;
+        this.gatewayStatus = status;
+    }
+
+    public String getGateway() { return gateway; }
+    public String getGatewayRefundId() { return gatewayRefundId; }
+    public String getGatewayStatus() { return gatewayStatus; }
 }

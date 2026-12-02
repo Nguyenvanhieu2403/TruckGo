@@ -1,9 +1,9 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PaymentApi } from '../../core/api/payment.api';
 import { toApiError } from '../../core/api.service';
 
-/** VNPay sends the customer back here; the query string is verified by the backend, never trusted by the page. */
+/** VNPay, MoMo or ZaloPay (route data.provider) sends the customer back here; the query string is verified by the backend, never trusted by the page. */
 @Component({
   selector: 'app-vnpay-return',
   standalone: true,
@@ -12,7 +12,7 @@ import { toApiError } from '../../core/api.service';
   <main class="page" style="max-width:560px">
     <section class="card">
       <h1>Kết quả thanh toán</h1>
-      @if (loading()) { <p aria-busy="true">Đang xác minh giao dịch với VNPay…</p> }
+      @if (loading()) { <p aria-busy="true">Đang xác minh giao dịch với {{ label }}…</p> }
       @else if (paid()) { <div class="alert alert-success">Thanh toán thành công. Cảm ơn bạn!</div> }
       @else { <div class="alert alert-error">{{ message() }}</div> }
       @if (shipmentId(); as id) { <a class="btn btn-primary" [routerLink]="['/customer/shipments', id]">Về đơn hàng</a> }
@@ -22,6 +22,8 @@ import { toApiError } from '../../core/api.service';
 })
 export class VnpayReturnComponent implements OnInit {
   private readonly api = inject(PaymentApi);
+  private readonly provider = (inject(ActivatedRoute).snapshot.data['provider'] ?? 'vnpay') as 'vnpay' | 'momo' | 'zalopay';
+  protected readonly label = { vnpay: 'VNPay', momo: 'MoMo', zalopay: 'ZaloPay' }[this.provider];
   protected readonly loading = signal(true);
   protected readonly paid = signal(false);
   protected readonly message = signal('Thanh toán không thành công hoặc đã bị hủy.');
@@ -29,8 +31,9 @@ export class VnpayReturnComponent implements OnInit {
 
   ngOnInit(): void {
     const query = window.location.search;
-    if (!query.includes('vnp_')) { this.loading.set(false); this.message.set('Không có thông tin giao dịch.'); return; }
-    this.api.vnpayReturn(query).subscribe({
+    const marker = { vnpay: 'vnp_', momo: 'orderId=', zalopay: 'apptransid=' }[this.provider];
+    if (!query.includes(marker)) { this.loading.set(false); this.message.set('Không có thông tin giao dịch.'); return; }
+    this.api.gatewayReturn(this.provider, query).subscribe({
       next: r => {
         this.loading.set(false);
         this.paid.set(r.paid);

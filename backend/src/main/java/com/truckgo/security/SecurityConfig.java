@@ -48,7 +48,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_AUTH).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/health", "/api/v1/auth/options", "/api/v1/payments/online/options",
-                                "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return").permitAll()
+                                "/api/v1/payments/vnpay/ipn", "/api/v1/payments/vnpay/return", "/api/v1/payments/momo/return",
+                                "/api/v1/payments/zalopay/return").permitAll()
+                        // Gateway server-to-server notifications are authenticated by their signatures.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments/momo/ipn", "/api/v1/payments/zalopay/callback").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                         // Disabled entirely in the prod profile (springdoc.*.enabled=false).
                         .requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()

@@ -39,7 +39,9 @@ export interface FinanceSummary {
 export interface DriverBalance { driverId: string; fullName: string | null; phone: string | null; balance: number; lastEntryAt: string | null; }
 
 export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = { PENDING: 'Chưa thanh toán', AWAITING_CONFIRMATION: 'Chờ xác nhận chuyển khoản', PAID: 'Đã thanh toán' };
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản', ONLINE: 'Trực tuyến (VNPay)' };
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản', ONLINE: 'Trực tuyến (VNPay/MoMo/ZaloPay)' };
+export type OnlineProvider = 'VNPAY' | 'MOMO' | 'ZALOPAY';
+export interface OnlineOptions { enabled: boolean; provider: OnlineProvider | null; providers: { code: OnlineProvider; label: string }[]; }
 export const PAYOUT_STATUS_LABELS: Record<PayoutStatus, string> = { REQUESTED: 'Chờ xử lý', PAID: 'Đã chi trả', REJECTED: 'Bị từ chối', CANCELLED: 'Đã hủy' };
 export const WALLET_ENTRY_LABELS: Record<WalletEntryType, string> = {
   EARNING: 'Thu nhập chuyến', CASH_COLLECTED: 'Tiền mặt đã thu hộ', PAYOUT: 'Chi trả về tài khoản', DEPOSIT: 'Nộp tiền cho TruckGo', ADJUSTMENT: 'Điều chỉnh',
@@ -57,11 +59,15 @@ export class PaymentApi {
   private readonly http = inject(HttpClient);
 
   customer(shipmentId: string): Observable<Payment> { return unwrap(this.http.get<ApiResponse<Payment>>(`${API_BASE}/customer/shipments/${shipmentId}/payment`)); }
-  onlineOptions(): Observable<{ enabled: boolean; provider: string | null }> {
-    return unwrap(this.http.get<ApiResponse<{ enabled: boolean; provider: string | null }>>(`${API_BASE}/payments/online/options`));
+  onlineOptions(): Observable<OnlineOptions> {
+    return unwrap(this.http.get<ApiResponse<OnlineOptions>>(`${API_BASE}/payments/online/options`));
   }
-  startOnline(shipmentId: string): Observable<{ redirectUrl: string; txnRef: string }> {
-    return unwrap(this.http.post<ApiResponse<{ redirectUrl: string; txnRef: string }>>(`${API_BASE}/customer/shipments/${shipmentId}/payment/online`, null));
+  startOnline(shipmentId: string, provider?: OnlineProvider): Observable<{ redirectUrl: string; txnRef: string }> {
+    return unwrap(this.http.post<ApiResponse<{ redirectUrl: string; txnRef: string }>>(`${API_BASE}/customer/shipments/${shipmentId}/payment/online`, null,
+      provider ? { params: { provider } } : {}));
+  }
+  gatewayReturn(provider: 'vnpay' | 'momo' | 'zalopay', query: string): Observable<{ code: string; message: string; paid: boolean; shipmentId: string | null }> {
+    return unwrap(this.http.get<ApiResponse<{ code: string; message: string; paid: boolean; shipmentId: string | null }>>(`${API_BASE}/payments/${provider}/return${query}`));
   }
   vnpayReturn(query: string): Observable<{ code: string; message: string; paid: boolean; shipmentId: string | null }> {
     return unwrap(this.http.get<ApiResponse<{ code: string; message: string; paid: boolean; shipmentId: string | null }>>(`${API_BASE}/payments/vnpay/return${query}`));

@@ -238,7 +238,8 @@ app:
     avatar-max-size: ${AVATAR_MAX_FILE_SIZE:2MB}
   payment:
     online:
-      # none (no online payment) or vnpay. Sandbox credentials: https://sandbox.vnpayment.vn/devreg/
+      # none, or the gateways to offer, comma-separated: vnpay,momo,zalopay.
+      # VNPay sandbox credentials: https://sandbox.vnpayment.vn/devreg/
       provider: ${ONLINE_PAYMENT_PROVIDER:none}
       tmn-code: ${VNPAY_TMN_CODE:}
       hash-secret: ${VNPAY_HASH_SECRET:}
@@ -246,6 +247,27 @@ app:
       # Web page VNPay sends the customer back to (the app's /payment/vnpay-return route).
       return-url: ${VNPAY_RETURN_URL:}
       expire-after: ${VNPAY_EXPIRE_AFTER:15m}
+      # VNPay merchant API (refunds).
+      api-url: ${VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+    momo:
+      partner-code: ${MOMO_PARTNER_CODE:}
+      access-key: ${MOMO_ACCESS_KEY:}
+      secret-key: ${MOMO_SECRET_KEY:}
+      endpoint: ${MOMO_ENDPOINT:https://test-payment.momo.vn}
+      # Web page MoMo sends the customer back to (the app's /payment/momo-return route).
+      return-url: ${MOMO_RETURN_URL:}
+      # Public URL of this backend's /api/v1/payments/momo/ipn.
+      ipn-url: ${MOMO_IPN_URL:}
+      request-type: ${MOMO_REQUEST_TYPE:captureWallet}
+    zalopay:
+      app-id: ${ZALOPAY_APP_ID:}
+      key1: ${ZALOPAY_KEY1:}
+      key2: ${ZALOPAY_KEY2:}
+      endpoint: ${ZALOPAY_ENDPOINT:https://sb-openapi.zalopay.vn}
+      # Web page ZaloPay redirects to (the app's /payment/zalopay-return route).
+      return-url: ${ZALOPAY_RETURN_URL:}
+      # Public URL of this backend's /api/v1/payments/zalopay/callback.
+      callback-url: ${ZALOPAY_CALLBACK_URL:}
   disputes:
     # Customers can complain about an order up to this long after it ended.
     window: ${DISPUTE_WINDOW:30d}

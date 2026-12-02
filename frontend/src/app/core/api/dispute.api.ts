@@ -6,7 +6,7 @@ import { toParams } from './marketplace.api';
 
 export type DisputeCategory = 'DAMAGED_GOODS' | 'LOST_GOODS' | 'LATE_DELIVERY' | 'OVERCHARGED' | 'DRIVER_BEHAVIOR' | 'PAYMENT' | 'OTHER';
 export type DisputeStatus = 'OPEN' | 'IN_REVIEW' | 'RESOLVED' | 'REJECTED';
-export type RefundMethod = 'CASH' | 'BANK_TRANSFER';
+export type RefundMethod = 'CASH' | 'BANK_TRANSFER' | 'ONLINE';
 
 export interface Dispute {
   id: string; shipmentId: string; shipmentCode: string | null; customerId: string; customerName: string | null; category: DisputeCategory;

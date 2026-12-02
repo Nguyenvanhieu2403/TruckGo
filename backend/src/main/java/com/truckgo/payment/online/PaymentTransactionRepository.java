@@ -13,4 +13,6 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from PaymentTransaction t where t.provider = :provider and t.txnRef = :ref")
     Optional<PaymentTransaction> findForUpdate(@Param("provider") String provider, @Param("ref") String txnRef);
+
+    Optional<PaymentTransaction> findFirstByPaymentIdAndStatus(UUID paymentId, PaymentTransaction.Status status);
 }

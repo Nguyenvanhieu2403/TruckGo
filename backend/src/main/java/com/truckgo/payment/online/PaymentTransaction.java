@@ -47,6 +47,11 @@ public class PaymentTransaction {
         this.updatedAt = now;
     }
 
+    void rememberProviderTxnNo(String providerTxnNo, Instant now) {
+        this.providerTxnNo = providerTxnNo;
+        this.updatedAt = now;
+    }
+
     public UUID getId() { return id; }
     public UUID getPaymentId() { return paymentId; }
     public String getProvider() { return provider; }
