@@ -1,6 +1,7 @@
 package com.truckgo.storage;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Object storage settings.
@@ -20,6 +21,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("app.storage")
 public record StorageProperties(String provider, String endpoint, String accessKey, String secretKey, String bucket, String region,
                                 Boolean pathStyle, String keyPrefix, Boolean createBucket) {
+
+    /** Binding target: a record with a second constructor needs this, otherwise Spring looks for a no-arg one. */
+    @ConstructorBinding
+    public StorageProperties {
+    }
 
     public StorageProperties(String provider, String endpoint, String accessKey, String secretKey, String bucket, String region) {
         this(provider, endpoint, accessKey, secretKey, bucket, region, null, null, null);
