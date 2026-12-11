@@ -12,8 +12,8 @@ import { formatVnd } from '../../shared/money';
   standalone: true,
   imports: [DatePipe, FormsModule],
   template: `
-  <main class="page">
-    <h1>Hóa đơn điện tử</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Hóa đơn điện tử</h1></div></div>
     <div class="segmented" role="tablist">
       @for (t of tabs; track t) { <button type="button" role="tab" [class.active]="status() === t" (click)="select(t)">{{ t ? labels[t] : 'Tất cả' }}</button> }
     </div>

@@ -15,8 +15,8 @@ interface Draft { vehicleTypeCode: string; province: string; percent: number | n
   standalone: true,
   imports: [FormsModule],
   template: `
-  <main class="page">
-    <h1>Hoa hồng theo loại xe / khu vực</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Hoa hồng theo loại xe / khu vực</h1></div></div>
     @if (view(); as v) {
       <p class="muted">Mặc định: <strong>{{ pct(v.defaultRate) }}</strong> (biến COMMISSION_RATE). Đơn nhiều xe chia thu nhập
         {{ v.splitMode === 'PAYLOAD' ? 'theo tải trọng từng xe' : 'đều cho mỗi xe' }} (EARNING_SPLIT_MODE).

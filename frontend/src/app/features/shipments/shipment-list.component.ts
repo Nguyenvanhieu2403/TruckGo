@@ -37,7 +37,7 @@ import { ShipmentStatusBadgeComponent } from './shipment-status-badge.component'
         <div aria-busy="true" aria-label="Đang tải">@for (n of [1, 2, 3]; track n) { <div class="skeleton-row"></div> }</div>
       } @else if (data(); as d) {
         @if (d.items.length === 0) {
-          <div class="empty">@if (filtered()) { Không có đơn nào phù hợp bộ lọc. } @else { Bạn chưa có đơn vận chuyển nào. }
+          <div class="empty">@if (filtered()) { Không có đơn nào phù hợp bộ lọc. } @else { {{ admin() ? 'Chưa có đơn vận chuyển nào.' : 'Bạn chưa có đơn vận chuyển nào.' }} }
             @if (!admin() && !filtered()) { <br><a class="btn btn-primary" style="margin-top:14px" routerLink="/customer/shipments/create">Tạo đơn đầu tiên</a> }</div>
         } @else {
           <div class="table-wrap"><table class="table">

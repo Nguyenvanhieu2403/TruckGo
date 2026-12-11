@@ -88,6 +88,7 @@ test.describe.serial('pricing: price table, manual review, accept', () => {
   });
 
   test('admin enters the verified distance with a reason', async () => {
+    await admin.getByRole('button', { name: 'Duyệt' }).click();
     await admin.getByRole('link', { name: 'Báo giá chờ xử lý' }).click();
     const row = admin.getByRole('row').filter({ hasText: 'Chưa cấu hình dịch vụ bản đồ' }).last();
     await row.getByRole('button', { name: 'Xử lý' }).click();

@@ -17,8 +17,8 @@ interface AdminRating {
   standalone: true,
   imports: [DatePipe, FormsModule],
   template: `
-  <main class="page">
-    <h1>Kiểm duyệt đánh giá</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Kiểm duyệt đánh giá</h1></div></div>
     <label class="checkbox"><input type="checkbox" [(ngModel)]="low" (ngModelChange)="load(0)" /> Chỉ đánh giá 1–2 sao</label>
     @if (error()) { <div class="alert alert-error" role="alert">{{ error() }}</div> }
     @if (data(); as d) {

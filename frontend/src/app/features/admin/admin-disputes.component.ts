@@ -13,8 +13,8 @@ import { formatVnd } from '../../shared/money';
   standalone: true,
   imports: [DatePipe, FormsModule, RouterLink, SecureImageComponent],
   template: `
-  <main class="page">
-    <h1>Khiếu nại</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Khiếu nại</h1></div></div>
     <div class="actions-row" style="margin-bottom:12px">
       <label class="checkbox"><input type="checkbox" [(ngModel)]="openOnly" (ngModelChange)="load(0)" /> Chỉ khiếu nại chưa xử lý</label>
     </div>

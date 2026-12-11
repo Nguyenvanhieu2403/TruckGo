@@ -18,8 +18,8 @@ const LABELS: Record<Status, string> = { UNMATCHED: 'Chờ xử lý', MATCHED: '
   standalone: true,
   imports: [DatePipe, FormsModule],
   template: `
-  <main class="page">
-    <h1>Đối soát chuyển khoản</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Đối soát chuyển khoản</h1></div></div>
     @if (summary(); as s) {
       @if (!s.enabled) { <div class="alert alert-error">Chưa cấu hình SePay (SEPAY_API_KEY). Webhook: <code>/api/v1/payments/sepay/webhook</code>.</div> }
       <p class="muted">Chuyển khoản có nội dung "TRUCKGO &lt;mã đơn&gt;" và đúng số tiền được ghi nhận tự động. Còn <strong>{{ s.unmatched }}</strong> giao dịch chờ xử lý.</p>

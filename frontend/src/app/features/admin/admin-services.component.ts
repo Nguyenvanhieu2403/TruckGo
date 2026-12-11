@@ -15,8 +15,8 @@ const STOPS: Record<NonNullable<AdminService['stopTypes']>, string> = { PICKUP: 
   standalone: true,
   imports: [FormsModule],
   template: `
-  <main class="page">
-    <h1>Dịch vụ vận chuyển</h1>
+  <main class="container">
+    <div class="page-head"><div><div class="kicker">Quản trị</div><h1>Dịch vụ vận chuyển</h1></div></div>
     <p class="muted">Dịch vụ theo điểm dừng (ví dụ bốc xếp tại một điểm giao) xuất hiện ở bước điểm dừng khi tạo đơn. Giá được cấu hình ở mục Bảng giá → Phí dịch vụ.</p>
     @if (error()) { <div class="alert alert-error" role="alert">{{ error() }}</div> }
     @if (saved()) { <div class="alert alert-success" role="status">{{ saved() }}</div> }
