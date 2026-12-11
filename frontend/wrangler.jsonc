@@ -1,0 +1,19 @@
+// Cloudflare Worker for the TruckGo frontend: serves the Angular build and proxies /api/* to the backend.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "truckgo",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist/truckgo/browser",
+    "binding": "ASSETS",
+    // Unknown paths (Angular routes such as /login) return index.html.
+    "not_found_handling": "single-page-application",
+    // /api/* must reach the worker even though index.html would match it.
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    // Spring Boot backend on Render (no trailing slash).
+    "BACKEND_URL": "https://truckgo-4zwb.onrender.com"
+  }
+}
